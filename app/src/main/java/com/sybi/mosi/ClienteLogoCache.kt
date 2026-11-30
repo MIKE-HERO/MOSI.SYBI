@@ -28,6 +28,7 @@ object ClienteLogoCache {
 
     private const val TAG = "ClienteLogoCache"
     private const val PREFS = "ClienteLogoCache"
+    private const val PREF_OVERRIDES_PURGADOS = "overridesHeredadosPurgados"
 
     data class Logos(
         val idCliente: Int?,
@@ -52,14 +53,17 @@ object ClienteLogoCache {
         val dto: LogoClienteDto? = obtenerDto(prefs, idCliente)
         val dirLogos = File(ctx.cacheDir, "clienteLogos").apply { mkdirs() }
 
-        // Un override local (puesto a mano desde ClienteSettingsActivity) gana SIEMPRE sobre
-        // lo que traiga el servidor para ese slot: no se re-descarga ni se sobrescribe.
-        val izq = rutaOverride(ctx, idCliente, "izq")
-            ?: dto?.logoIzquierdo?.let { descargarSiHaceFalta(dirLogos, idCliente, "izq", it) }
-        val der = rutaOverride(ctx, idCliente, "der")
-            ?: dto?.logoDerecho?.let { descargarSiHaceFalta(dirLogos, idCliente, "der", it) }
-        val firma = rutaOverride(ctx, idCliente, "firma")
-            ?: dto?.firma?.let { descargarSiHaceFalta(dirLogos, idCliente, "firma", it) }
+        // El servidor es la UNICA fuente de verdad de la imagen de cada slot. Antes un override
+        // local ganaba siempre y de forma permanente, pero nada lo creaba ya (el selector de
+        // archivos se quito) y no habia UI para borrarlo: en kioscos actualizados desde un APK
+        // viejo el logo quedaba congelado sin que nadie pudiera destrabarlo.
+        //
+        // Esto NO hace que el logo dependa de tener red: si el servidor no responde,
+        // obtenerDto cae al DTO cacheado e intentarDescargar devuelve la ultima copia buena
+        // en disco. Y si aun asi no hay nada, LogoSyncHelper deja intacto el logo actual.
+        val izq = dto?.logoIzquierdo?.let { descargarSiHaceFalta(dirLogos, idCliente, "izq", it) }
+        val der = dto?.logoDerecho?.let { descargarSiHaceFalta(dirLogos, idCliente, "der", it) }
+        val firma = dto?.firma?.let { descargarSiHaceFalta(dirLogos, idCliente, "firma", it) }
 
         if (dto == null && izq == null && der == null && firma == null) return null
 
@@ -85,26 +89,39 @@ object ClienteLogoCache {
         "firma" to "Firma"
     )
 
-    private fun dirOverrides(ctx: Context): File =
-        File(ctx.filesDir, "clienteLogosOverride").apply { mkdirs() }
-
-    /** Archivo de override local para ese cliente/slot, si existe (sea cual sea su extensión). */
-    fun archivoOverride(context: Context, idCliente: String, slot: String): File? {
-        val dir = dirOverrides(context.applicationContext)
-        return dir.listFiles { f -> f.nameWithoutExtension == "${idCliente}_$slot" }?.firstOrNull()
+    /**
+     * Borra, una sola vez por instalación, los overrides locales que pudieran haber quedado de
+     * versiones anteriores de la app. Esos archivos ganaban sobre el servidor de forma
+     * permanente e invisible; ya no hay nada que los cree ni manera de quitarlos desde la UI,
+     * así que en un kiosco actualizado desde un APK viejo congelaban el logo para siempre.
+     *
+     * Bloqueante (toca disco): llamar desde un hilo en segundo plano.
+     */
+    fun purgarOverridesHeredados(context: Context) {
+        val ctx = context.applicationContext
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(PREF_OVERRIDES_PURGADOS, false)) return
+        try {
+            val dir = File(ctx.filesDir, "clienteLogosOverride")
+            if (dir.exists()) {
+                val borrados = dir.listFiles()?.size ?: 0
+                dir.deleteRecursively()
+                Log.d(TAG, "Overrides heredados purgados ($borrados archivo(s))")
+            }
+            prefs.edit().putBoolean(PREF_OVERRIDES_PURGADOS, true).apply()
+        } catch (e: Exception) {
+            // Sin marcar la bandera: se reintenta en el proximo arranque.
+            Log.w(TAG, "No se pudieron borrar los overrides heredados: ${e.message}")
+        }
     }
-
-    private fun rutaOverride(ctx: Context, idCliente: String, slot: String): String? =
-        archivoOverride(ctx, idCliente, slot)?.absolutePath
 
     /**
      * Ruta de la imagen ACTUAL de un slot para previsualizar en ClienteSettingsActivity:
-     * el override local si hay uno, si no la última copia ya descargada del servidor (sin
-     * forzar una descarga nueva — eso lo hace [obtener] cuando de verdad hace falta el logo).
+     * la última copia ya descargada del servidor, sin forzar una descarga nueva — eso lo hace
+     * [obtener] cuando de verdad hace falta el logo.
      */
     fun rutaImagenSlotActual(context: Context, idCliente: String, slot: String): File? {
         val ctx = context.applicationContext
-        archivoOverride(ctx, idCliente, slot)?.let { return it }
         val dirDescargas = File(ctx.cacheDir, "clienteLogos")
         // ".url" (el marcador de caché que guarda de qué URL vino la imagen, usado por
         // intentarDescargar para no redescargar si no cambió) comparte el mismo
@@ -114,11 +131,6 @@ object ClienteLogoCache {
         return dirDescargas.listFiles { f ->
             f.nameWithoutExtension == "${idCliente}_$slot" && !f.extension.equals("url", ignoreCase = true)
         }?.firstOrNull()
-    }
-
-    /** Quita el override local de un slot (vuelve a depender de lo que traiga el servidor). */
-    fun quitarOverride(context: Context, idCliente: String, slot: String) {
-        archivoOverride(context.applicationContext, idCliente, slot)?.delete()
     }
 
     private fun obtenerDto(prefs: android.content.SharedPreferences, idCliente: String): LogoClienteDto? {
@@ -202,10 +214,13 @@ object ClienteLogoCache {
         val file = File(dir, "${idCliente}_$slot.$ext")
         val marcadorUrl = File(dir, "${idCliente}_$slot.url")
 
-        // Ya está cacheada la imagen de esta misma URL: no volver a descargar.
-        if (file.exists() && marcadorUrl.exists() && marcadorUrl.readText() == url) {
-            return file.absolutePath
-        }
+        // Hay una copia local de ESTA misma URL. Antes eso bastaba para no pedir nada al
+        // servidor, pero la caché se invalidaba SOLO por cambio de URL: si alguien reemplazaba
+        // la imagen en el servidor conservando el nombre del archivo, el kiosco se quedaba con
+        // la vieja para siempre. Ahora se hace una petición condicional (If-Modified-Since):
+        // si no cambió, el servidor responde 304 y no se transfiere la imagen.
+        val hayCopiaDeEstaUrl =
+            file.exists() && marcadorUrl.exists() && marcadorUrl.readText() == url
 
         // Se descarga primero a un archivo temporal y solo se reemplaza el definitivo si la
         // descarga termina completa: si se escribiera directo sobre `file` y la conexión se
@@ -217,16 +232,32 @@ object ClienteLogoCache {
             val conn = (normalizarUrl(url).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8000
                 readTimeout = 15000
+                if (hayCopiaDeEstaUrl) ifModifiedSince = file.lastModified()
             }
             val codigo = conn.responseCode
+
+            if (codigo == HttpURLConnection.HTTP_NOT_MODIFIED && hayCopiaDeEstaUrl) {
+                conn.disconnect()
+                return file.absolutePath
+            }
             if (codigo !in 200..299) {
                 conn.disconnect()
-                return null
+                // Un fallo transitorio del servidor no debe dejar al cliente sin logo: si ya
+                // hay una copia buena de esta URL, se sigue usando. En cambio un 404/403/410
+                // significa que la imagen ya no está ahí, y entonces sí se devuelve null para
+                // que el caller pruebe la otra extensión (ver descargarSiHaceFalta).
+                val transitorio = codigo >= 500 || codigo == 408 || codigo == 429
+                return if (transitorio && hayCopiaDeEstaUrl) file.absolutePath else null
             }
+
+            // Fecha del servidor, leída ANTES de cerrar la conexión: se le copia al archivo
+            // para que el If-Modified-Since de la próxima vez sea exacto.
+            val fechaServidor = conn.lastModified
             conn.inputStream.use { input -> temp.outputStream().use { out -> input.copyTo(out) } }
             conn.disconnect()
             temp.copyTo(file, overwrite = true)
             temp.delete()
+            if (fechaServidor > 0) file.setLastModified(fechaServidor)
             marcadorUrl.writeText(url)
             file.absolutePath
         } catch (e: Exception) {

@@ -363,8 +363,7 @@ class ClienteSettingsActivity : BaseActivity() {
         // Resaltar la tarjeta del slot activo para que quede claro cuál se está previsualizando.
         SLOTS_PREVIEW.forEach { (s, _) -> tarjetaDelSlot(s).alpha = if (s == slot) 1f else 0.55f }
 
-        val archivo = ClienteLogoCache.archivoOverride(this, idClienteSeleccionado, slot)
-            ?: ClienteLogoCache.rutaImagenSlotActual(this, idClienteSeleccionado, slot)
+        val archivo = ClienteLogoCache.rutaImagenSlotActual(this, idClienteSeleccionado, slot)
         cargarImagenEnVista(imgPreviewGrande, archivo, anchoObjetivoDp = 500)
     }
 
@@ -427,8 +426,7 @@ class ClienteSettingsActivity : BaseActivity() {
             Toast.makeText(this, "La firma no se puede usar como logo de la app", Toast.LENGTH_SHORT).show()
             return
         }
-        val archivo = ClienteLogoCache.archivoOverride(this, idCliente, slot)
-            ?: ClienteLogoCache.rutaImagenSlotActual(this, idCliente, slot)
+        val archivo = ClienteLogoCache.rutaImagenSlotActual(this, idCliente, slot)
         if (archivo == null) {
             Toast.makeText(this, "Este cliente no tiene imagen en ese slot. Usa \"Buscar imágenes de cliente\" primero.", Toast.LENGTH_LONG).show()
             return

@@ -95,7 +95,33 @@ object LogoSyncHelper {
 
         val extension = origen.extension.ifBlank { "png" }
         val destino = File(ctx.filesDir, "logo.$extension")
-        origen.copyTo(destino, overwrite = true)
+
+        // Copia ATOMICA. Escribir directo sobre `destino` lo trunca si el proceso muere a media
+        // copia — y a estos kioscos se les corta la luz. El resultado era un logo corrupto que
+        // la pantalla de inicio no podia decodificar, cayendo al logo por defecto de forma
+        // permanente hasta la siguiente sincronizacion exitosa: justo el sintoma de "el cliente
+        // perdio su logo". Se escribe a un temporal y se renombra, que en el mismo filesystem
+        // es atomico. Es el mismo cuidado que ClienteLogoCache.intentarDescargar ya tiene para
+        // la descarga; faltaba en este ultimo paso.
+        val temp = File(ctx.filesDir, "logo.$extension.tmp")
+        try {
+            origen.copyTo(temp, overwrite = true)
+            if (!temp.renameTo(destino)) {
+                // Algunos filesystems no reemplazan en el rename: borrar y reintentar.
+                destino.delete()
+                if (!temp.renameTo(destino)) {
+                    temp.copyTo(destino, overwrite = true)
+                }
+            }
+        } finally {
+            if (temp.exists()) temp.delete()
+        }
+
+        // El logo anterior pudo tener otra extension (p. ej. logo.png -> logo.svg): se queda
+        // huerfano ocupando espacio y confunde al depurar. Se limpian los hermanos.
+        ctx.filesDir.listFiles { f ->
+            f.isFile && f.name.startsWith("logo.") && f != destino
+        }?.forEach { it.delete() }
 
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putString("LogoPath", destino.absolutePath)
