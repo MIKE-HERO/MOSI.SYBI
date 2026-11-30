@@ -81,14 +81,6 @@ class MainActivity : BaseActivity() {
     companion object {
         private const val TAG = "MainActivity"
         private const val PERMISSION_REQUEST_CODE = 100
-
-        /** Marca de tiempo de la ultima comprobacion del logo contra el servidor. */
-        private const val PREF_ULTIMA_SYNC_LOGO = "UltimaSyncLogoMs"
-
-        /** El kiosco puede pasar semanas encendido sin reiniciarse, asi que no basta con
-         *  sincronizar al arrancar; pero tampoco tiene sentido consultar en cada vuelta al
-         *  menu principal (hay decenas al dia). */
-        private const val INTERVALO_SYNC_LOGO_MS = 30L * 60L * 1000L
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -277,7 +269,7 @@ class MainActivity : BaseActivity() {
         }
 
         // Ya hay logo en pantalla (local). Recien ahora se mira el servidor, por detras.
-        sincronizarLogoDesdeServidor(forzar = true)
+        sincronizarLogoDesdeServidor()
 
         btnSettings.setOnClickListener {
             val prefs = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
@@ -674,14 +666,20 @@ class MainActivity : BaseActivity() {
         shineOverlay.startSweeping()
         startBreathingEffect()
         updateLanguageButtonVisibility()
-        sincronizarLogoDesdeServidor()
 
         isLaunchingLogin = false
     }
 
     /**
-     * Trae del servidor el logo del cliente/sucursal configurados y lo aplica SOLO si llego uno
-     * nuevo y completo.
+     * Trae del servidor el logo del cliente/sucursal configurados y lo guarda en local, UNA VEZ
+     * por arranque de la app. De ahi en adelante la pantalla vive del archivo local.
+     *
+     * Deliberadamente NO hay comprobacion periodica. El logo de un cliente cambia como mucho
+     * un par de veces al año, asi que consultar cada pocos minutos durante semanas gasta red y
+     * bateria para nada, y cada consulta es una oportunidad mas de error en un equipo que
+     * tiene que estar quieto. Con el arranque basta: para cambiar el logo de un kiosco se
+     * reinicia, o se entra a Ajustes y se guarda el cliente (que ya sincroniza por su cuenta,
+     * ver ClienteSettingsActivity).
      *
      * Nunca condiciona lo que se ve: la pantalla ya pinto el logo local desde `filesDir` antes
      * de llamar aqui, y esto corre en segundo plano. Si el servidor esta caido o lento, la
@@ -689,18 +687,8 @@ class MainActivity : BaseActivity() {
      * cacheado y a la ultima imagen descargada, y LogoSyncHelper no toca nada si no hay archivo
      * de origen. Cuando si hay imagen nueva, el broadcast ACTION_UPDATE_LOGO repinta el
      * ImageView sin reiniciar la app.
-     *
-     * [forzar] salta la ventana de [INTERVALO_SYNC_LOGO_MS]; se usa en el arranque.
      */
-    private fun sincronizarLogoDesdeServidor(forzar: Boolean = false) {
-        val prefs = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
-        val ahora = System.currentTimeMillis()
-        val ultima = prefs.getLong(PREF_ULTIMA_SYNC_LOGO, 0L)
-        // `ahora < ultima` cubre el reloj movido hacia atras: sin esto la ventana podria
-        // quedarse bloqueada semanas.
-        if (!forzar && ahora >= ultima && ahora - ultima < INTERVALO_SYNC_LOGO_MS) return
-        prefs.edit().putLong(PREF_ULTIMA_SYNC_LOGO, ahora).apply()
-
+    private fun sincronizarLogoDesdeServidor() {
         val idSucursal = TelemedicineSettingsActivity.getSucursal(this)
         val idCliente = TelemedicineSettingsActivity.getCliente(this)
         if (idSucursal.isBlank() && idCliente.isBlank()) {
