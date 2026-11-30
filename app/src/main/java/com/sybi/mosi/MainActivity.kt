@@ -268,6 +268,9 @@ class MainActivity : BaseActivity() {
             imgLogo.setImageResource(R.drawable.sybi_logo_blanco)
         }
 
+        // Ya hay logo en pantalla (local). Recien ahora se mira el servidor, por detras.
+        sincronizarLogoDesdeServidor()
+
         btnSettings.setOnClickListener {
             val prefs = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
             val passwordEnabled = prefs.getBoolean("PasswordEnabled", false)
@@ -665,6 +668,42 @@ class MainActivity : BaseActivity() {
         updateLanguageButtonVisibility()
 
         isLaunchingLogin = false
+    }
+
+    /**
+     * Trae del servidor el logo del cliente/sucursal configurados y lo guarda en local, UNA VEZ
+     * por arranque de la app. De ahi en adelante la pantalla vive del archivo local.
+     *
+     * Deliberadamente NO hay comprobacion periodica. El logo de un cliente cambia como mucho
+     * un par de veces al año, asi que consultar cada pocos minutos durante semanas gasta red y
+     * bateria para nada, y cada consulta es una oportunidad mas de error en un equipo que
+     * tiene que estar quieto. Con el arranque basta: para cambiar el logo de un kiosco se
+     * reinicia, o se entra a Ajustes y se guarda el cliente (que ya sincroniza por su cuenta,
+     * ver ClienteSettingsActivity).
+     *
+     * Nunca condiciona lo que se ve: la pantalla ya pinto el logo local desde `filesDir` antes
+     * de llamar aqui, y esto corre en segundo plano. Si el servidor esta caido o lento, la
+     * cadena entera degrada hacia "deja lo que ya habia" — ClienteLogoCache cae a su DTO
+     * cacheado y a la ultima imagen descargada, y LogoSyncHelper no toca nada si no hay archivo
+     * de origen. Cuando si hay imagen nueva, el broadcast ACTION_UPDATE_LOGO repinta el
+     * ImageView sin reiniciar la app.
+     */
+    private fun sincronizarLogoDesdeServidor() {
+        val idSucursal = TelemedicineSettingsActivity.getSucursal(this)
+        val idCliente = TelemedicineSettingsActivity.getCliente(this)
+        if (idSucursal.isBlank() && idCliente.isBlank()) {
+            Log.d(TAG, "Sin cliente/sucursal configurados; no se sincroniza el logo")
+            return
+        }
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching {
+                // Restos de versiones anteriores que congelaban el logo (ver
+                // ClienteLogoCache.purgarOverridesHeredados). Barato: una bandera en prefs.
+                ClienteLogoCache.purgarOverridesHeredados(this@MainActivity)
+                LogoSyncHelper.sincronizarLogoDeCliente(this@MainActivity, idSucursal, idCliente)
+            }.onFailure { Log.w(TAG, "No se pudo sincronizar el logo: ${it.message}") }
+        }
     }
 
     override fun onPause() {

@@ -24,17 +24,28 @@ class MosiUpdateWorker(appContext: Context, params: WorkerParameters) :
         if (!MosiSecureStore.estaActivado(applicationContext)) return Result.success()
 
         return try {
-            val release = UpdateManager(applicationContext).fetchReleases().firstOrNull()
+            // Antes se tomaba la primera release del canal y se abria la pantalla de
+            // actualizacion SIN comparar nada: con el quiosco ya al dia, el monitor le habria
+            // plantado encima la pantalla de actualizacion cada vez que corriera.
+            val release = UpdateManager(applicationContext).buscarActualizacionPendiente()
                 ?: return Result.success()
-            Log.i(TAG, "Actualizacion MOSI ${release.tagName} detectada por el monitor periodico")
-            UpdateActivity.start(
-                context = applicationContext,
-                downloadUrl = release.downloadUrl,
-                versionTag = release.tagName,
-                sha256 = release.sha256,
-                updateId = release.updateId,
-                requestId = release.requestId
-            )
+
+            // Una actualizacion obligatoria no se negocia. Una opcional pasa por el aviso de
+            // tres opciones (actualizar / posponer / programar), que ademas respeta un aplazo
+            // o una programacion que el operador ya haya elegido.
+            if (release.mandatory) {
+                Log.i(TAG, "Actualizacion MOSI obligatoria ${release.tagName} detectada por el monitor")
+                UpdateActivity.start(
+                    context = applicationContext,
+                    downloadUrl = release.downloadUrl,
+                    versionTag = release.tagName,
+                    sha256 = release.sha256,
+                    updateId = release.updateId,
+                    requestId = release.requestId
+                )
+            } else {
+                UpdateScheduler.avisarSiProcede(applicationContext, release)
+            }
             Result.success()
         } catch (e: MosiApiException) {
             Log.w(TAG, "No se pudo consultar el canal MOSI: ${e.message}")

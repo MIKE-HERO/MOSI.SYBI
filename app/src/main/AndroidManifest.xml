@@ -160,6 +160,14 @@
             android:screenOrientation="landscape"
             android:theme="@style/Theme.Quiosco" />
 
+        <!-- Aviso de actualizacion opcional: actualizar / posponer / programar -->
+        <activity
+            android:name=".updater.UpdatePromptActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.Quiosco" />
+
         <!-- Control remoto de VideoLoop (pantalla secundaria) -->
         <activity android:name=".VideoLoopControlActivity" android:exported="false" />
         <activity android:name=".PasswordSettingsActivity" android:exported="false" />

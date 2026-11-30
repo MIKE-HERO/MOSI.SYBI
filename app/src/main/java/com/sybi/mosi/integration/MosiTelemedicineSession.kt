@@ -18,6 +18,16 @@ object MosiTelemedicineSession {
         MosiTelemedicineEventWorker.enqueue(context, "inicio", sessionId)
     }
 
+    /**
+     * Hay una consulta abierta ahora mismo.
+     *
+     * Lo usa el actualizador programado: la instalacion reinicia la app, asi que aplicarla con
+     * un paciente en videoconsulta se la cortaria.
+     */
+    fun hayConsultaActiva(context: Context): Boolean =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_ACTIVE_SESSION, "").orEmpty().isNotBlank()
+
     fun finish(context: Context) = close(context, "fin", null)
 
     fun cancel(context: Context, detail: String? = null) = close(context, "cancelacion", detail)
