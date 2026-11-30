@@ -233,6 +233,24 @@ class UpdateManager(private val context: Context) {
      * Compara semánticamente dos cadenas de versión (ej. "v1.0.20" vs "1.0.19").
      * Retorna true si latestTag es mayor que currentVersion.
      */
+    /**
+     * Devuelve la actualizacion del canal SOLO si de verdad es mas nueva que lo instalado,
+     * o null si no hay nada que aplicar.
+     *
+     * Centraliza la comparacion para que ningun llamador la repita ni, como hacia
+     * MosiUpdateWorker, la omita por completo y abra la pantalla de actualizacion con un
+     * quiosco que ya estaba al dia.
+     */
+    suspend fun buscarActualizacionPendiente(): MosiRelease? = withContext(Dispatchers.IO) {
+        val release = fetchReleases().firstOrNull() ?: return@withContext null
+        val nombreInstalado = try {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+        } catch (e: Exception) {
+            ""
+        }
+        if (esMasNueva(release, nombreInstalado)) release else null
+    }
+
     /** versionCode instalado; 0 si no se puede leer. */
     private fun versionCodeInstalado(): Long = try {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -326,8 +344,11 @@ class UpdateManager(private val context: Context) {
                 // ofrecida y la instalada, asi que esta decision es visible en la bitacora sin
                 // necesidad de reportar un evento nuevo.
                 if (!latestRelease.mandatory) {
-                    Log.i(TAG, "Version MOSI $latestTag disponible pero NO obligatoria: no se instala sola.")
+                    Log.i(TAG, "Version MOSI $latestTag disponible pero NO obligatoria: se pregunta al operador.")
                     onStatusUpdate?.invoke("Actualización $latestTag disponible (no obligatoria).")
+                    // Aviso de tres opciones. UpdateScheduler se calla solo si el operador ya
+                    // pospuso o programo ESTA version, para no insistir en cada arranque.
+                    UpdateScheduler.avisarSiProcede(context, latestRelease)
                     return@withContext false
                 }
 
