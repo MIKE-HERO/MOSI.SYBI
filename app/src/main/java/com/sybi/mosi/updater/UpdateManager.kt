@@ -31,7 +31,9 @@ data class MosiRelease(
     val versionCode: Long = 0,
     val sha256: String = "",
     val requestId: String = "",
-    val source: String = "sybiml"
+    val source: String = "sybiml",
+    /** `obligatoria` del canal: si es false la actualizacion NO se instala sola. */
+    val mandatory: Boolean = false
 )
 
 class UpdateManager(private val context: Context) {
@@ -74,7 +76,8 @@ class UpdateManager(private val context: Context) {
                 versionCode = update.versionCode,
                 sha256 = update.sha256,
                 requestId = update.requestId,
-                source = "sybiml"
+                source = "sybiml",
+                mandatory = update.mandatory
             ))
         } catch (e: Exception) {
             Log.e(TAG, "Error consultando actualizaciones SybiML: ${e.message}")
@@ -230,6 +233,44 @@ class UpdateManager(private val context: Context) {
      * Compara semánticamente dos cadenas de versión (ej. "v1.0.20" vs "1.0.19").
      * Retorna true si latestTag es mayor que currentVersion.
      */
+    /** versionCode instalado; 0 si no se puede leer. */
+    private fun versionCodeInstalado(): Long = try {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            @Suppress("DEPRECATION") info.versionCode.toLong()
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "No se pudo leer el versionCode instalado: ${e.message}")
+        0L
+    }
+
+    /**
+     * Decide si [release] es realmente mas nueva que lo instalado.
+     *
+     * Manda el versionCode: es el entero con el que Android ordena versiones y el MISMO
+     * criterio con el que el servidor eligio esta actualizacion
+     * (`WHERE version_code > :version_code_actual`). Decidir aqui por version_name era el
+     * origen de un fallo mudo: dos builds con el mismo nombre y distinto code hacian que el
+     * servidor ofreciera la actualizacion y el cliente la descartara sin dejar rastro. Peor,
+     * [isNewerVersion] descarta los segmentos no numericos, asi que "1.4.0-rc1" se reducia a
+     * [1,4,0] y empataba con "1.4.0".
+     *
+     * El canal de GitHub no entrega versionCode (llega 0); para esa fuente se sigue
+     * comparando por nombre, que es lo unico disponible.
+     */
+    private fun esMasNueva(release: MosiRelease, versionNameInstalado: String): Boolean {
+        if (release.versionCode > 0L) {
+            val instalado = versionCodeInstalado()
+            val masNueva = release.versionCode > instalado
+            Log.d(TAG, "Comparando por versionCode: ofrecida=${release.versionCode}, instalada=$instalado -> ${if (masNueva) "actualizar" else "sin cambios"}")
+            return masNueva
+        }
+        Log.d(TAG, "La fuente '${release.source}' no entrega versionCode; se compara por nombre")
+        return isNewerVersion(release.tagName, versionNameInstalado)
+    }
+
     fun isNewerVersion(latestTag: String, currentVersionName: String): Boolean {
         val cleanLatest = latestTag.trim().removePrefix("v").removePrefix("V")
         val cleanCurrent = currentVersionName.trim().removePrefix("v").removePrefix("V")
@@ -275,8 +316,22 @@ class UpdateManager(private val context: Context) {
             val latestRelease = releases[0]
             val latestTag = latestRelease.tagName
 
-            if (isNewerVersion(latestTag, currentVersionName)) {
-                Log.i(TAG, "Nueva versión MOSI: $latestTag (instalada: v$currentVersionName).")
+            if (esMasNueva(latestRelease, currentVersionName)) {
+                // `obligatoria` del canal. Hasta ahora se parseaba y nunca se leia, asi que
+                // TODA actualizacion se instalaba sola y la casilla del panel no hacia nada.
+                // Una actualizacion no obligatoria queda disponible para que un tecnico la
+                // aplique a mano desde DeviceInfoActivity, pero no se impone al quiosco.
+                //
+                // El servidor ya registra un evento `consulta` en cada llamada con la version
+                // ofrecida y la instalada, asi que esta decision es visible en la bitacora sin
+                // necesidad de reportar un evento nuevo.
+                if (!latestRelease.mandatory) {
+                    Log.i(TAG, "Version MOSI $latestTag disponible pero NO obligatoria: no se instala sola.")
+                    onStatusUpdate?.invoke("Actualización $latestTag disponible (no obligatoria).")
+                    return@withContext false
+                }
+
+                Log.i(TAG, "Nueva versión MOSI obligatoria: $latestTag (instalada: v$currentVersionName).")
                 onStatusUpdate?.invoke("Actualización encontrada ($latestTag). Descargando...")
 
                 val apkFile = downloadApk(latestRelease.downloadUrl, latestRelease.sha256) { percent, _, _ ->
