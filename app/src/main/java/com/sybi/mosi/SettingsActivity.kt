@@ -24,6 +24,7 @@ class SettingsActivity : BaseActivity() {
         // --- RECEPTOR DE CAMBIO DE COLOR ---
         val rootView = findViewById<View>(android.R.id.content)
         val btnBack = findViewById<ImageButton>(R.id.btnBackSettings)
+        val btnHome = findViewById<ImageButton>(R.id.btnHomeSettings)
 
         val colorReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -35,6 +36,7 @@ class SettingsActivity : BaseActivity() {
                     Color.parseColor("#31536A")
                 }
                 btnBack?.setColorFilter(colorInt)
+                btnHome?.setColorFilter(colorInt)
             }
         }
         LocalBroadcastManager.getInstance(this)
@@ -59,6 +61,7 @@ class SettingsActivity : BaseActivity() {
 
         rootView.setBackgroundColor(Color.parseColor("#EDF4F8"))
         btnBack?.setColorFilter(themeColorInt)
+        btnHome?.setColorFilter(themeColorInt)
         // ------------------------------------------------
 
         // 0.1 Botón: Reiniciar Equipo
@@ -74,6 +77,14 @@ class SettingsActivity : BaseActivity() {
         // 0.3 Botón Regresar
         btnBack?.setOnClickListener {
             finish()
+        }
+
+        // 0.4 Botón Home
+        btnHome?.setOnClickListener {
+            val intent = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            startActivity(intent)
         }
 
         // 1. Botón: Ajustes básicos (si existe en el layout)
@@ -147,6 +158,7 @@ class SettingsActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         val btnBack = findViewById<ImageButton>(R.id.btnBackSettings)
+        val btnHome = findViewById<ImageButton>(R.id.btnHomeSettings)
         val prefs = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
         val isMulticolor = prefs.getBoolean("MulticolorEnabled", false)
         val savedColorHex = if (isMulticolor) {
@@ -163,6 +175,7 @@ class SettingsActivity : BaseActivity() {
             Color.parseColor("#31536A")
         }
         btnBack?.setColorFilter(themeColorInt)
+        btnHome?.setColorFilter(themeColorInt)
     }
 
     private fun reiniciarDispositivo() {

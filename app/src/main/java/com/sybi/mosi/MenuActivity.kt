@@ -4,11 +4,19 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
+import android.text.method.PasswordTransformationMethod
 import android.view.View
+import android.widget.EditText
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.lifecycleScope
@@ -74,10 +82,6 @@ class MenuActivity : BaseActivity() {
             reiniciarDispositivo()
         }
 
-        // Botón Cerrar App
-        findViewById<View>(R.id.btnCloseApp)?.setOnClickListener {
-            cerrarAplicacion()
-        }
 
         // 1. Pacientes
         findViewById<LinearLayout>(R.id.btnPatientTableMenu)?.setOnClickListener {
@@ -96,12 +100,139 @@ class MenuActivity : BaseActivity() {
 
         // 4. Ajustes Avanzados (Configuración)
         findViewById<LinearLayout>(R.id.btnSettingsMenu)?.setOnClickListener {
-            startActivity(Intent(this, SettingsActivity::class.java))
+            val prefs = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
+            val advancedPasswordEnabled = prefs.getBoolean("AdvancedPasswordEnabled", false)
+            if (advancedPasswordEnabled) {
+                mostrarDialogoAdvancedPassword()
+            } else {
+                startActivity(Intent(this, SettingsActivity::class.java))
+            }
         }
 
         // 5. Reporte Diario
         findViewById<View>(R.id.btnDailyReportMenu)?.setOnClickListener {
             mostrarDialogoReporteDiario()
+        }
+    }
+
+    private fun mostrarDialogoAdvancedPassword() {
+        val prefs = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
+        val savedPassword = prefs.getString("ConfigAdvancedPassword", "111111") ?: "111111"
+
+        val isMulticolor = prefs.getBoolean("MulticolorEnabled", false)
+        val savedColorHex = if (isMulticolor) {
+            prefs.getString("MulticolorColorVivo", null)
+                ?: prefs.getString("BackgroundColor", "#31536A")
+                ?: "#31536A"
+        } else {
+            prefs.getString("BackgroundColor", "#31536A")
+                ?: "#31536A"
+        }
+
+        val themeColorInt = try {
+            Color.parseColor(savedColorHex)
+        } catch (_: Exception) {
+            Color.parseColor("#31536A")
+        }
+
+        var enteredPassword = ""
+
+        val dialog = android.app.Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dialog.setContentView(R.layout.dialog_password_keypad)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+
+        val headerBar = dialog.findViewById<View>(R.id.headerPasswordBar)
+        if (headerBar != null) {
+            val r16 = (16 * resources.displayMetrics.density).toInt().toFloat()
+            val headerBg = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(themeColorInt)
+                cornerRadii = floatArrayOf(
+                    r16, r16,
+                    r16, r16,
+                    0f, 0f,
+                    0f, 0f
+                )
+            }
+            headerBar.background = headerBg
+        }
+
+        fun createButtonDrawable(): android.graphics.drawable.Drawable {
+            val r8 = (8 * resources.displayMetrics.density).toInt().toFloat()
+            val content = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(themeColorInt)
+                cornerRadius = r8
+            }
+            val mask = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(Color.WHITE)
+                cornerRadius = r8
+            }
+            val rippleColor = ColorStateList.valueOf(Color.argb(51, 255, 255, 255))
+            return RippleDrawable(rippleColor, content, mask)
+        }
+
+        val keyButtonIds = listOf(
+            R.id.btnKey0, R.id.btnKey1, R.id.btnKey2, R.id.btnKey3, R.id.btnKey4,
+            R.id.btnKey5, R.id.btnKey6, R.id.btnKey7, R.id.btnKey8, R.id.btnKey9,
+            R.id.btnKeyConfirm
+        )
+        for (id in keyButtonIds) {
+            dialog.findViewById<View>(id)?.background = createButtonDrawable()
+        }
+
+        val tvDisplay = dialog.findViewById<TextView>(R.id.tvPasswordDisplay)
+        tvDisplay.transformationMethod = PasswordTransformationMethod.getInstance()
+        val btnBackspace = dialog.findViewById<ImageButton>(R.id.btnBackspacePassword)
+        val btnClose = dialog.findViewById<ImageView>(R.id.btnClosePasswordDialog)
+
+        fun updateDisplay() {
+            tvDisplay.text = enteredPassword
+        }
+
+        val numericButtons = mapOf(
+            R.id.btnKey0 to "0", R.id.btnKey1 to "1", R.id.btnKey2 to "2",
+            R.id.btnKey3 to "3", R.id.btnKey4 to "4", R.id.btnKey5 to "5",
+            R.id.btnKey6 to "6", R.id.btnKey7 to "7", R.id.btnKey8 to "8",
+            R.id.btnKey9 to "9"
+        )
+
+        for ((id, digit) in numericButtons) {
+            dialog.findViewById<View>(id)?.setOnClickListener {
+                if (enteredPassword.length < 12) {
+                    enteredPassword += digit
+                    updateDisplay()
+                }
+            }
+        }
+
+        btnBackspace.setOnClickListener {
+            if (enteredPassword.isNotEmpty()) {
+                enteredPassword = enteredPassword.dropLast(1)
+                updateDisplay()
+            }
+        }
+
+        btnClose.setOnClickListener {
+            dialog.dismiss()
+        }
+
+        dialog.findViewById<View>(R.id.btnKeyConfirm)?.setOnClickListener {
+            if (enteredPassword == savedPassword) {
+                dialog.dismiss()
+                startActivity(Intent(this, SettingsActivity::class.java))
+            } else {
+                Toast.makeText(this, "❌ Contraseña incorrecta", Toast.LENGTH_SHORT).show()
+                enteredPassword = ""
+                updateDisplay()
+            }
+        }
+
+        setupDialogKeyboardBehavior(dialog)
+        if (!isFinishing && !isDestroyed) {
+            dialog.show()
         }
     }
 
@@ -180,14 +311,6 @@ class MenuActivity : BaseActivity() {
         }
     }
 
-    private fun cerrarAplicacion() {
-        AlertDialog.Builder(this)
-            .setTitle(R.string.dialog_close_app_title)
-            .setMessage(R.string.dialog_close_app_msg)
-            .setPositiveButton(R.string.btn_yes) { _, _ -> finishAffinity() }
-            .setNegativeButton(R.string.btn_no, null)
-            .show()
-    }
 
     private fun mostrarDialogoReporteDiario() {
         if (!EmailSender.estaConfigurado(this)) {

@@ -31,6 +31,21 @@
             android:src="@drawable/ic_regresar"
             app:tint="#31536A" />
 
+        <!-- BOTÓN HOME -->
+        <ImageButton
+            android:id="@+id/btnHomeSettings"
+            android:layout_width="58dp"
+            android:layout_height="58dp"
+            android:layout_toEndOf="@id/btnBackSettings"
+            android:layout_marginStart="12dp"
+            android:layout_centerVertical="true"
+            android:background="@drawable/bg_login_back"
+            android:contentDescription="Inicio"
+            android:elevation="3dp"
+            android:padding="16dp"
+            android:src="@drawable/ic_home"
+            app:tint="#31536A" />
+
         <!-- TÍTULO CENTRADO -->
         <TextView
             android:layout_width="wrap_content"

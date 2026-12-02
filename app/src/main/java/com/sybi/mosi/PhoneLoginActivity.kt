@@ -145,6 +145,9 @@ class PhoneLoginActivity : BaseActivity() {
                 // locales; no sincroniza ni sobrescribe nada con la API.
                 runOnUiThread {
                     if (paciente != null) {
+                        // Enviar latido de telemetría inmediatamente al iniciar sesión
+                        com.sybi.mosi.integration.MosiTelemetryWorker.schedule(this@PhoneLoginActivity, 0L)
+
                         val intent = Intent(this@PhoneLoginActivity, ProfileActivity::class.java)
 
                         // ✅ Solo id_local como identificador

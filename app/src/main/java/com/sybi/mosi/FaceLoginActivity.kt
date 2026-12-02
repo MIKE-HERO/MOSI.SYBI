@@ -438,6 +438,9 @@ class FaceLoginActivity : BaseActivity() {
                         // No se sincroniza ni se sobrescriben datos con la API:
                         // se navega con los datos locales tal cual están.
                         runOnUiThread {
+                            // Enviar latido de telemetría inmediatamente al iniciar sesión por rostro
+                            com.sybi.mosi.integration.MosiTelemetryWorker.schedule(this@FaceLoginActivity, 0L)
+
                             Toast.makeText(
                                 this@FaceLoginActivity,
                                 "¡Bienvenido ${paciente.nombre}!",

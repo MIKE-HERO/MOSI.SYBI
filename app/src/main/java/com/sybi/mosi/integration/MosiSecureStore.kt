@@ -60,7 +60,7 @@ object MosiSecureStore {
         prefs(context).edit()
             .putString(KEY_TOKEN, token)
             .putString(KEY_SERIAL, serial.trim())
-            .putLong(KEY_SYNC_INTERVAL, intervaloSegundos.coerceAtLeast(300L))
+            .putLong(KEY_SYNC_INTERVAL, intervaloSegundos.coerceAtLeast(60L))
             .putString(KEY_ROUTE_TELEMETRY, rutaTelemetria)
             .putString(KEY_ROUTE_UPDATE_CHECK, rutaConsultaActualizacion)
             .putString(KEY_ROUTE_UPDATE_EVENT, rutaEventoActualizacion)
@@ -87,7 +87,7 @@ object MosiSecureStore {
     }
 
     fun intervaloSegundos(context: Context): Long =
-        withPrefs(context, 300L) { it.getLong(KEY_SYNC_INTERVAL, 300L).coerceAtLeast(300L) }
+        withPrefs(context, 120L) { it.getLong(KEY_SYNC_INTERVAL, 120L).coerceAtLeast(60L) }
 
     fun rutaTelemetria(context: Context): String = withPrefs(context, "/api/mosi_telemetria.php") {
         it.getString(KEY_ROUTE_TELEMETRY, "/api/mosi_telemetria.php").orEmpty()

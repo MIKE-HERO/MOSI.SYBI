@@ -70,6 +70,9 @@ class BasicSettingsActivity : BaseActivity() {
     private lateinit var imgEthernetIcon: ImageView
     private lateinit var txtEthernetStatus: TextView
 
+    private lateinit var btnAnyDeskCard: LinearLayout
+    private lateinit var imgAnyDeskIcon: ImageView
+
     private lateinit var audioManager: AudioManager
     private var maxVolume: Int = 100
 
@@ -173,6 +176,9 @@ class BasicSettingsActivity : BaseActivity() {
         btnEthernetSettings = findViewById(R.id.btnEthernetSettings)
         imgEthernetIcon = findViewById(R.id.imgEthernetIcon)
         txtEthernetStatus = findViewById(R.id.txtEthernetStatus)
+
+        btnAnyDeskCard = findViewById(R.id.btnAnyDeskCard)
+        imgAnyDeskIcon = findViewById(R.id.imgAnyDeskIcon)
     }
 
     private fun setupListeners() {
@@ -195,6 +201,11 @@ class BasicSettingsActivity : BaseActivity() {
             } catch (e: Exception) {
                 Toast.makeText(this, "No se pudieron abrir los ajustes de Android", Toast.LENGTH_SHORT).show()
             }
+        }
+
+        // AnyDesk
+        btnAnyDeskCard.setOnClickListener {
+            abrirAnyDesk()
         }
 
         // Wi-Fi
@@ -604,6 +615,19 @@ class BasicSettingsActivity : BaseActivity() {
         return ""
     }
 
+    private fun abrirAnyDesk() {
+        try {
+            val intent = packageManager.getLaunchIntentForPackage("com.anydesk.anydeskandroid")
+            if (intent != null) {
+                startActivity(intent)
+            } else {
+                Toast.makeText(this, "AnyDesk no está instalado en este dispositivo", Toast.LENGTH_SHORT).show()
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "No se pudo abrir AnyDesk", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     // ============================================================
     // APLICAR TEMA DINÁMICO
     // ============================================================
@@ -632,6 +656,7 @@ class BasicSettingsActivity : BaseActivity() {
             imgBrightnessIcon.setColorFilter(colorInt)
             imgVolumeIcon.setColorFilter(colorInt)
             imgVolume2Icon.setColorFilter(colorInt)
+            imgAnyDeskIcon.setColorFilter(colorInt)
 
             // El switch de medición y el de idioma también toman el color del tema
             swVideoMeasurementMute.thumbTintList = colorStateList

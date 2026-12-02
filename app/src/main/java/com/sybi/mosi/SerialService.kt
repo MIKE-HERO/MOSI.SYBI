@@ -149,11 +149,21 @@ class SerialService : Service() {
         localReceivers.add(receiver)
     }
 
+    private var pendingUpdateRunnable: Runnable? = null
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun scheduleUpdateSerialPorts() {
+        pendingUpdateRunnable?.let { mainHandler.removeCallbacks(it) }
+        val runnable = Runnable { updateSerialPorts() }
+        pendingUpdateRunnable = runnable
+        mainHandler.postDelayed(runnable, 300)
+    }
+
     private fun registerReceivers() {
         val updateReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (intent.action == "UPDATE_SERIAL_PORTS") {
-                    updateSerialPorts()
+                    scheduleUpdateSerialPorts()
                 }
             }
         }
@@ -704,19 +714,10 @@ class SerialService : Service() {
             }
             "PRESION" -> {
                 pressureHelper.resetAllResults()
-                Log.d(TAG, "Presión: enviando comando de inicio...")
-                if (openOutStreams.containsKey(presionPortPath)) {
-                    // Paso 1: Enviar COMM_MBB_COM (Handshake inicial)
-                    sendBytesToPort(presionPortPath, PressureHelper.COMM_MBB_COM, "COMM_MBB_COM (Handshake)")
-
-                    // Reintento / Fallback tras 500ms si no se recibe respuesta de handshake
-                    frameScheduler.schedule({
-                        if (pressureHelper.lastSystolic == null) {
-                            sendBytesToPort(presionPortPath, PressureHelper.COMM_MBB_START, "COMM_MBB_START (Fallback/Direct)")
-                        }
-                    }, 500, java.util.concurrent.TimeUnit.MILLISECONDS)
-                } else {
-                    Log.e(TAG, "❌ No hay stream para Presión ($presionPortPath)")
+                Log.d(TAG, "Presión: esperando transmisión de datos (inicio manual en el baumanómetro)...")
+                if (presionPortPath.isNotEmpty() && !openStreams.containsKey(presionPortPath)) {
+                    Log.w(TAG, "⚠️ Puerto de Presión ausente; reintentando apertura")
+                    openPortInternalSimple(presionPortPath, SerialBaudConfig.get(prefs, "device_presion"))
                 }
             }
             "OXIGENO" -> {

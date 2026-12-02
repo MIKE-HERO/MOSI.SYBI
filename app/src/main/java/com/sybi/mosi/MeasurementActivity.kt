@@ -1016,6 +1016,17 @@ class MeasurementActivity : BaseActivity(), MeasurementController.Callbacks {
                         groupComposicion.visibility = View.VISIBLE
                     }
                 }
+                "PRESION_LIVE" -> {
+                    val pressure = intent.getIntExtra("pressure", 0)
+                    if (pressure > 0) {
+                        showStatusMessage("🩺 Midiendo presión en vivo: $pressure mmHg", "#FF9800")
+                    }
+                }
+                "PRESION_RAW" -> {
+                    if (currentMeasurementType == "PRESION" && !state.hasPressure()) {
+                        showStatusMessage("📡 Midiendo presión arterial...", "#FF9800")
+                    }
+                }
                 "PRESION" -> {
                     state.systolic = intent.getIntExtra("systolic", 0)
                     state.diastolic = intent.getIntExtra("diastolic", 0)

@@ -86,6 +86,9 @@ class IcCardLoginActivity : BaseActivity() {
                 // locales; no sincroniza ni sobrescribe nada con la API.
                 runOnUiThread {
                     if (paciente != null) {
+                        // Enviar latido de telemetría inmediatamente al iniciar sesión por tarjeta IC
+                        com.sybi.mosi.integration.MosiTelemetryWorker.schedule(this@IcCardLoginActivity, 0L)
+
                         val intent = Intent(this@IcCardLoginActivity, ProfileActivity::class.java)
                         intent.putExtra("id_local", paciente.id_local)
                         intent.putExtra("nombre", paciente.nombre)

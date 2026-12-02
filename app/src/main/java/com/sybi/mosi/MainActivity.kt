@@ -78,9 +78,19 @@ class MainActivity : BaseActivity() {
     // Control para evitar abrir LoginActivity múltiples veces por la misma pisada de báscula
     @Volatile private var isLaunchingLogin = false
 
+    // Temporizador para envío de latidos periódicos en MainActivity (cada 2 minutos)
+    private val heartbeatHandler = Handler(Looper.getMainLooper())
+    private val heartbeatRunnable = object : Runnable {
+        override fun run() {
+            enviarLatido()
+        }
+    }
+
     companion object {
         private const val TAG = "MainActivity"
         private const val PERMISSION_REQUEST_CODE = 100
+        // Intervalo entre latidos en la pantalla principal (en ms). Para 1 minuto, cambiar a 60_000L.
+        private const val HEARTBEAT_INTERVAL_MS = 120_000L
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -668,6 +678,7 @@ class MainActivity : BaseActivity() {
         updateLanguageButtonVisibility()
 
         isLaunchingLogin = false
+        startHeartbeatLoop()
     }
 
     /**
@@ -708,9 +719,24 @@ class MainActivity : BaseActivity() {
 
     override fun onPause() {
         super.onPause()
+        stopHeartbeatLoop()
         shineOverlay.stopSweeping()
         stopBreathingEffect()
         isLaunchingLogin = true
+    }
+
+    private fun startHeartbeatLoop() {
+        stopHeartbeatLoop()
+        enviarLatido()
+    }
+
+    private fun enviarLatido() {
+        com.sybi.mosi.integration.MosiTelemetryWorker.schedule(this, 0L)
+        heartbeatHandler.postDelayed(heartbeatRunnable, HEARTBEAT_INTERVAL_MS)
+    }
+
+    private fun stopHeartbeatLoop() {
+        heartbeatHandler.removeCallbacks(heartbeatRunnable)
     }
 
     private fun startBreathingEffect() {

@@ -307,7 +307,11 @@ class TestElementsActivity : BaseActivity() {
         spinnerPort.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 val selectedPort = availablePorts[position]
-                prefs.edit().putString("${prefKey}_port", selectedPort).apply()
+                if (selectedPort != prefs.getString("${prefKey}_port", null)) {
+                    prefs.edit().putString("${prefKey}_port", selectedPort).apply()
+                    LocalBroadcastManager.getInstance(this@TestElementsActivity)
+                        .sendBroadcast(Intent("UPDATE_SERIAL_PORTS"))
+                }
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
@@ -348,6 +352,8 @@ class TestElementsActivity : BaseActivity() {
                 } else if (value != SerialBaudConfig.get(prefs, prefKey)) {
                     SerialBaudConfig.set(prefs, prefKey, value)
                     if (!SerialBaudConfig.isStandard(value)) warnNonStandardBaud(value)
+                    LocalBroadcastManager.getInstance(this@TestElementsActivity)
+                        .sendBroadcast(Intent("UPDATE_SERIAL_PORTS"))
                 }
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
@@ -374,6 +380,8 @@ class TestElementsActivity : BaseActivity() {
                 } else {
                     SerialBaudConfig.set(prefs, prefKey, value)
                     if (!SerialBaudConfig.isStandard(value)) warnNonStandardBaud(value)
+                    LocalBroadcastManager.getInstance(this@TestElementsActivity)
+                        .sendBroadcast(Intent("UPDATE_SERIAL_PORTS"))
                 }
                 bindBaudSpinner(spinner, prefs, prefKey)
             }

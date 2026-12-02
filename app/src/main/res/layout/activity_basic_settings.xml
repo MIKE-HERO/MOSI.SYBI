@@ -435,6 +435,60 @@
                     android:textColor="#333333"/>
             </LinearLayout>
 
+            <!-- TARJETA 4: SOPORTE REMOTO (ANYDESK) -->
+            <LinearLayout
+                android:id="@+id/btnAnyDeskCard"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:background="@drawable/bg_content_card"
+                android:elevation="3dp"
+                android:padding="16dp"
+                android:layout_marginBottom="16dp"
+                android:gravity="center_vertical"
+                android:clickable="true"
+                android:focusable="true">
+
+                <ImageView
+                    android:id="@+id/imgAnyDeskIcon"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:src="@drawable/ic_screen"
+                    app:tint="#0F3E82"
+                    android:padding="4dp"
+                    android:layout_marginEnd="12dp"/>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Soporte Remoto (AnyDesk)"
+                        android:textSize="18sp"
+                        android:textStyle="bold"
+                        android:textColor="#333333"/>
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Abre AnyDesk para ver tu número de conexión y permitir asistencia remota"
+                        android:textSize="13sp"
+                        android:textColor="#666666"
+                        android:layout_marginTop="2dp"/>
+                </LinearLayout>
+
+                <ImageView
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:src="@drawable/ic_regresar"
+                    android:rotation="0"
+                    app:tint="#0F3E82"/>
+            </LinearLayout>
+
             <!-- ============================================================ -->
             <!-- ÁREA LIBRE: aquí puedes agregar nuevas tarjetas o controles  -->
             <!-- ============================================================ -->
