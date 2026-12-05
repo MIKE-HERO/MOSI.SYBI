@@ -17,6 +17,8 @@ import android.util.Size
 import android.view.Surface
 import android.view.TextureView
 import java.io.ByteArrayOutputStream
+import java.util.Collections
+import java.util.WeakHashMap
 import kotlin.math.abs
 
 /**
@@ -65,6 +67,46 @@ class Camera2Helper(
         private const val MAX_BARRIDOS_LISTA = 3
         private const val ESPERA_ENTRE_BARRIDOS_MS = 1500L
 
+        // ════════════════════════════════════════════════════════════════
+        // QUIEN TIENE LA CAMARA, A NIVEL DE PROCESO
+        // ════════════════════════════════════════════════════════════════
+        // Para cederle el dispositivo al navegador hay que cerrar el cliente
+        // que lo tiene, y ese cliente es una instancia de esta clase viva en
+        // alguna activity de la pila -- no necesariamente la de encima.
+        //
+        // TelemedicineActivity no puede alcanzarla: no tiene referencia a las
+        // demas activities. De ahi este registro.
+        //
+        // WeakHashMap a proposito: si una activity se destruye sin pasar por
+        // stopCamera(), su helper se recoge igual y no se queda aqui dentro
+        // manteniendo viva la activity entera.
+        private val ACTIVAS: MutableSet<Camera2Helper> =
+            Collections.newSetFromMap(WeakHashMap<Camera2Helper, Boolean>())
+
+        /**
+         * Cierra TODAS las camaras abiertas por la app y devuelve cuantas
+         * cerro. Se llama antes de abrir la videollamada en el navegador: en
+         * Android el acceso es exclusivo, asi que mientras la app la tenga
+         * abierta el navegador no la ve -- ni siquiera enumerada, con camaras
+         * USB.
+         */
+        fun cerrarTodas(): Int {
+            val vivas = synchronized(ACTIVAS) { ACTIVAS.toList() }
+            var cerradas = 0
+            vivas.forEach { helper ->
+                if (helper.isCameraRunning) {
+                    runCatching { helper.stopCamera() }
+                        .onSuccess { cerradas++ }
+                        .onFailure { Log.w(TAG, "No se pudo cerrar un Camera2Helper: ${it.message}") }
+                }
+            }
+            return cerradas
+        }
+
+        /** Cuantas instancias tienen la camara abierta ahora mismo. */
+        fun cuantasAbiertas(): Int =
+            synchronized(ACTIVAS) { ACTIVAS.count { it.isCameraRunning } }
+
         fun getAvailableCameraIds(context: Context): List<String> {
             return try {
                 val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
@@ -107,6 +149,7 @@ class Camera2Helper(
     fun startCamera() {
         if (isCameraRunning) return
         isCameraRunning = true
+        synchronized(ACTIVAS) { ACTIVAS.add(this) }
 
         val prefs = context.getSharedPreferences("DevicePrefs", Context.MODE_PRIVATE)
         val configuredMirror = isMirrored ?: prefs.getBoolean("pref_main_camera_mirror", true)
@@ -511,6 +554,7 @@ class Camera2Helper(
      */
     fun stopCamera() {
         isCameraRunning = false
+        synchronized(ACTIVAS) { ACTIVAS.remove(this) }
         try {
             // Cancelar cualquier reintento pendiente antes de soltar el hilo.
             backgroundHandler?.removeCallbacksAndMessages(null)

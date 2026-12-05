@@ -13,6 +13,8 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import androidx.lifecycle.lifecycleScope
+import com.sybi.mosi.helpers.Camera2Helper
 import com.sybi.mosi.integration.MosiTelemedicineSession
 import com.sybi.mosi.network.ConnectivityStatusProvider
 import com.sybi.mosi.network.NetworkSpeedHelper
@@ -23,6 +25,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 /**
@@ -44,6 +48,9 @@ class TelemedicineActivity : BaseActivity() {
         private const val STATE_SESSION_ID = "mosi_telemedicine_session_id"
         private const val STATE_REPORTED_START = "mosi_telemedicine_reported_start"
         private const val STATE_REPORTED_END = "mosi_telemedicine_reported_end"
+        /** Lo máximo que se retrasa la consulta comprobando que la cámara quedó libre. */
+        private const val PRESUPUESTO_CAMARA_MS = 4000L
+        private const val ESPERA_ENTRE_SONDEOS_MS = 300L
     }
 
     private var idUsuarioWeb: Int = 0
@@ -151,30 +158,83 @@ class TelemedicineActivity : BaseActivity() {
     }
 
     /**
-     * Asegura que CameraX libere completamente el dispositivo USB de cámara de manera secuencial,
-     * y sólo cuando ya se desvinculó (con un margen de 250ms para el HAL), abre CustomTabs en Firefox.
+     * Le cede la cámara al navegador ANTES de abrirlo, y lo comprueba.
+     *
+     * Antes aquí solo había `ProcessCameraProvider.unbindAll()` (CameraX) más 250 ms de margen al
+     * HAL. Eso no soltaba nada: la app NO usa CameraX para capturar -- no hay un solo
+     * `bindToLifecycle` en todo el proyecto -- sino Camera2 (`Camera2Helper`), en FaceLogin,
+     * Register y PatientTable. Si alguna de esas pantallas seguía con la cámara abierta, se abría
+     * el navegador con el dispositivo tomado; con una cámara USB eso no da "ocupada", sino que la
+     * cámara ni siquiera aparece enumerada, y la consulta acaba en audio sin vídeo.
+     *
+     * Ahora: se cierran los clientes Camera2 de verdad, se comprueba abriendo y cerrando el
+     * dispositivo, y se reintenta un poco si todavía no está libre. El resultado va al log pase lo
+     * que pase, porque es lo que distingue un fallo de la app de uno del hardware.
+     *
+     * La consulta se abre SIEMPRE, salga como salga la comprobación: dejar al paciente sin
+     * teleconsulta porque un diagnóstico no convence sería peor que intentarlo.
      */
     private fun abrirConsulta() {
+        val abiertas = Camera2Helper.cuantasAbiertas()
+        val cerradas = Camera2Helper.cerrarTodas()
+        Log.d(TAG, "📸 Camera2: $abiertas cliente(s) con la cámara abierta, $cerradas cerrada(s) antes de CustomTabs")
+
+        // CameraX no captura nada hoy, pero si algún día se usa aquí hay que soltarlo también.
+        // Es barato y no estorba; lo que no puede volver a pasar es que ESTO sea lo único.
         try {
             val future = ProcessCameraProvider.getInstance(applicationContext)
             future.addListener({
-                try {
-                    val provider = future.get()
-                    provider.unbindAll()
-                    Log.d(TAG, "📸 CameraX unbindAll() ejecutado secuencialmente ANTES de CustomTabs")
-                } catch (e: Exception) {
-                    Log.w(TAG, "⚠️ Error al desvincular CameraX: ${e.message}")
-                }
-
-                // Margen de 250ms para que el HAL/driver de la cámara USB libere el descriptor
-                window.decorView.postDelayed({
-                    lanzarCustomTabs()
-                }, 250)
+                runCatching { future.get().unbindAll() }
+                    .onFailure { Log.w(TAG, "⚠️ Error al desvincular CameraX: ${it.message}") }
             }, ContextCompat.getMainExecutor(this))
         } catch (e: Exception) {
             Log.w(TAG, "⚠️ Error al acceder a ProcessCameraProvider: ${e.message}")
+        }
+
+        lifecycleScope.launch {
+            val veredicto = esperarCamaraLibre()
+            Log.i(TAG, "📸 [CESIÓN DE CÁMARA] $veredicto")
             lanzarCustomTabs()
         }
+    }
+
+    /**
+     * Abre y cierra la cámara con Camera2 hasta que lo consigue, con esperas cortas. Devuelve una
+     * línea para el log que dice si quedó libre y en cuánto tiempo.
+     *
+     * Las esperas existen porque cerrar no es instantáneo: el HAL del driver USB suelta el
+     * descriptor de forma asíncrona. Los 250 ms fijos de antes eran una apuesta; esto comprueba.
+     */
+    private suspend fun esperarCamaraLibre(): String {
+        val id = DiagnosticoCamara.idCamaraPreferida(this)
+            ?: return "Android no expone NINGUNA cámara: no hay nada que ceder. " +
+                "Revisar el cable/adaptador OTG y la alimentación de la cámara USB."
+
+        val inicio = System.currentTimeMillis()
+        var ultimo = "sin resultado"
+        // Presupuesto total: el paciente está esperando a que se abra la consulta, y comprobar no
+        // puede costar más que el propio arranque del navegador. Si no da tiempo, se abre igual.
+        val veredicto = withTimeoutOrNull(PRESUPUESTO_CAMARA_MS) {
+            var intento = 0
+            while (true) {
+                intento++
+                if (intento > 1) delay(ESPERA_ENTRE_SONDEOS_MS)
+                ultimo = withContext(Dispatchers.IO) {
+                    DiagnosticoCamara.probarApertura(this@TelemedicineActivity, id, timeoutMs = 1500)
+                }
+                if (ultimo.startsWith("abrió")) {
+                    return@withTimeoutOrNull "cámara $id LIBRE tras " +
+                        "${System.currentTimeMillis() - inicio} ms (sondeo $intento): $ultimo"
+                }
+                Log.w(TAG, "📸 cámara $id aún no disponible (sondeo $intento): $ultimo")
+            }
+            @Suppress("UNREACHABLE_CODE") ""
+        }
+        if (veredicto != null) return veredicto
+
+        return "cámara $id NO quedó libre en ${System.currentTimeMillis() - inicio} ms: $ultimo. " +
+            "La app ya cerró sus clientes Camera2, así que la tiene algo de fuera -- una pestaña " +
+            "del navegador de una consulta anterior, u otra aplicación -- o falla el driver."
     }
 
     private fun lanzarCustomTabs() {
