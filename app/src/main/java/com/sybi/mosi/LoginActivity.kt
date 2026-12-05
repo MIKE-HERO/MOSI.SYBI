@@ -374,16 +374,7 @@ class LoginActivity : BaseActivity() {
 
     private fun getThemeColorInt(): Int {
         val prefs = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
-        val isMulticolor = prefs.getBoolean("MulticolorEnabled", false)
-        val themeColorHex = if (isMulticolor) {
-            prefs.getString("MulticolorColorVivo", null)
-                ?: prefs.getString("BackgroundColor", currentColor)
-                ?: currentColor
-        } else {
-            prefs.getString("BackgroundColor", currentColor)
-                ?: currentColor
-        }
-
+        val themeColorHex = prefs.getString("BackgroundColor", currentColor) ?: currentColor
         return try {
             Color.parseColor(themeColorHex)
         } catch (_: Exception) {

@@ -25,6 +25,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MosiActivationActivity : BaseActivity() {
+    companion object {
+        /**
+         * FLAG DE PRUEBAS:
+         * Cambiar a `false` antes de lanzar a producción para hacer obligatoria la activación.
+         */
+        private const val ALLOW_SKIP_ACTIVATION = true
+    }
+
     private lateinit var api: MosiApiClient
     private lateinit var status: TextView
     private lateinit var stepLabel: TextView
@@ -78,12 +86,19 @@ class MosiActivationActivity : BaseActivity() {
         findViewById<Button>(R.id.btnPrinterNext).setOnClickListener { showConfirmation() }
         findViewById<Button>(R.id.btnCompleteInstallation).setOnClickListener { completeInstallation(it as Button) }
         findViewById<Button>(R.id.btnUseActivationCode).setOnClickListener { showLegacy() }
+        val btnSkip = findViewById<Button>(R.id.btnSkipActivation)
+        if (ALLOW_SKIP_ACTIVATION) {
+            btnSkip.visibility = View.VISIBLE
+            btnSkip.setOnClickListener { finish() }
+        } else {
+            btnSkip.visibility = View.GONE
+        }
         findViewById<Button>(R.id.btnActivateCabin).setOnClickListener { activateLegacy(it as Button) }
         findViewById<Button>(R.id.btnRetryAdminConnection).setOnClickListener { checkAdminConnection() }
         back.setOnClickListener { if (currentStep > 1) showStep(currentStep - 1) else showStep(1) }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (MosiSecureStore.estaActivado(this@MosiActivationActivity)) {
+                if (MosiSecureStore.estaActivado(this@MosiActivationActivity) || ALLOW_SKIP_ACTIVATION) {
                     finish()
                 } else {
                     showError("La cabina debe activarse antes de usar MOSI.")

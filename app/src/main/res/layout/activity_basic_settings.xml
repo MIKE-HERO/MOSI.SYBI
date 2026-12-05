@@ -187,8 +187,20 @@
                         android:textSize="11sp"
                         android:textColor="#666666"
                         android:gravity="center"
-                        android:maxWidth="90dp"
+                        android:maxWidth="110dp"
                         android:layout_marginTop="2dp"/>
+
+                    <TextView
+                        android:id="@+id/txtEthernetLocalIp"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text=""
+                        android:textSize="11sp"
+                        android:textColor="#888888"
+                        android:gravity="center"
+                        android:maxWidth="110dp"
+                        android:layout_marginTop="1dp"
+                        android:visibility="gone"/>
                 </LinearLayout>
 
                 <!-- TARJETA FECHA Y HORA (CLICABLE) -->

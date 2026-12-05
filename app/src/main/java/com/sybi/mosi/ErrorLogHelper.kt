@@ -69,6 +69,11 @@ object ErrorLogHelper {
 
             // Filtrar líneas de sistema, ruido gráfico, IA y errores de SELinux (audit)
             val lineasUtiles = lineas.filter { linea ->
+                // ✅ Mantener siempre nuestros logs de diagnóstico de latidos, telemetría y API
+                if (linea.contains("[LATIDO]") || linea.contains("MosiTelemetryWorker") || linea.contains("[TELEMETRIA]") || linea.contains("[API]")) {
+                    return@filter true
+                }
+
                 // 1. Filtros anteriores (Sistema, memoria y SELinux)
                 !linea.contains("chatty", ignoreCase = true) &&
                         !linea.contains(" expire ", ignoreCase = true) &&

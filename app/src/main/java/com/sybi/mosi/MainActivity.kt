@@ -331,6 +331,13 @@ class MainActivity : BaseActivity() {
         }
     }
 
+    private var currentAccentColorInt: Int = Color.parseColor("#0F3E82")
+
+    override fun onMulticolorColorChanged(colorInt: Int) {
+        currentAccentColorInt = colorInt
+        applyThemeAccents(colorInt)
+    }
+
     /**
      * Cambia la imagen de fondo y actualiza la máscara de color según el tipo elegido.
      *  - Fondo "blanco": muestra bg_medical_blanco + máscara tintada con el color del tema.
@@ -345,43 +352,26 @@ class MainActivity : BaseActivity() {
         }
         medicalBackground.setImageResource(drawable)
 
-        // ✅ Actualizar la máscara según el fondo elegido
-        updateBackgroundMask(key)
+        // ✅ Actualizar la máscara usando el color de acento actual (sea multicolor o tema fijo)
+        updateBackgroundMask(key, currentAccentColorInt)
     }
 
     /**
      * Aplica la máscara de color sobre el fondo médico.
      * Solo se pinta cuando el fondo es "blanco"; en cualquier otro caso queda transparente.
      */
-    private fun updateBackgroundMask(backgroundKey: String?) {
+    private fun updateBackgroundMask(backgroundKey: String?, themeColor: Int? = null) {
         if (!::backgroundColorMask.isInitialized) return
 
         if (backgroundKey == "blanco") {
-            val appPrefs = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
-
-            // Si el modo multicolor está activo, usamos el color vivo actual
-            val isMulticolor = appPrefs.getBoolean("MulticolorEnabled", false)
-            val colorHex = if (isMulticolor) {
-                appPrefs.getString("MulticolorColorVivo", null)
-                    ?: appPrefs.getString("BackgroundColor", "#0F3E82")
-                    ?: "#0F3E82"
-            } else {
-                appPrefs.getString("BackgroundColor", "#0F3E82") ?: "#0F3E82"
-            }
-
-            val themeColor = try {
-                Color.parseColor(colorHex)
-            } catch (_: Exception) {
-                Color.parseColor("#0F3E82")
-            }
+            val colorToUse = themeColor ?: currentAccentColorInt
 
             // Alpha ~120 (≈47%): deja ver la textura del fondo blanco detrás.
-            // Ajusta este valor (60=sutil, 190=fuerte) si quieres otro efecto.
             val maskColor = Color.argb(
                 120,
-                Color.red(themeColor),
-                Color.green(themeColor),
-                Color.blue(themeColor)
+                Color.red(colorToUse),
+                Color.green(colorToUse),
+                Color.blue(colorToUse)
             )
             backgroundColorMask.setBackgroundColor(maskColor)
         } else {
@@ -522,15 +512,7 @@ class MainActivity : BaseActivity() {
         val prefs = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
         val savedPassword = prefs.getString("ConfigPassword", "111111") ?: "111111"
 
-        val isMulticolor = prefs.getBoolean("MulticolorEnabled", false)
-        val themeColorHex = if (isMulticolor) {
-            prefs.getString("MulticolorColorVivo", null)
-                ?: prefs.getString("BackgroundColor", "#0F3E82")
-                ?: "#0F3E82"
-        } else {
-            prefs.getString("BackgroundColor", currentColor)
-                ?: currentColor
-        }
+        val themeColorHex = prefs.getString("BackgroundColor", currentColor) ?: currentColor
 
         val themeColorInt = try {
             Color.parseColor(themeColorHex)
@@ -663,10 +645,12 @@ class MainActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         val appPrefs = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
-        if (!appPrefs.getBoolean("MulticolorEnabled", false)) {
+        val isMulticolor = appPrefs.getBoolean("MulticolorEnabled", false)
+        if (!isMulticolor) {
             val savedColor = appPrefs.getString("BackgroundColor", "#0F3E82") ?: "#0F3E82"
             currentColor = savedColor
-            applyThemeAccents(Color.parseColor(savedColor))
+            currentAccentColorInt = try { Color.parseColor(savedColor) } catch (_: Exception) { Color.parseColor("#0F3E82") }
+            applyThemeAccents(currentAccentColorInt)
         }
         if (::medicalBackground.isInitialized) {
             applyMedicalBackground(
@@ -845,6 +829,7 @@ class MainActivity : BaseActivity() {
      *  - Máscara del fondo: se refresca si el fondo actual es "blanco".
      */
     private fun applyThemeAccents(themeColor: Int) {
+        currentAccentColorInt = themeColor
         val softColor = Color.argb(
             115,
             Color.red(themeColor),
@@ -920,9 +905,8 @@ class MainActivity : BaseActivity() {
 
         // ✅ Refrescar la máscara si el fondo actual es "blanco"
         val appPrefs = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
-        if (appPrefs.getString("MedicalBackground", "azul") == "blanco") {
-            updateBackgroundMask("blanco")
-        }
+        val bgKey = appPrefs.getString("MedicalBackground", "azul")
+        updateBackgroundMask(bgKey, themeColor)
     }
 
     // ==========================================

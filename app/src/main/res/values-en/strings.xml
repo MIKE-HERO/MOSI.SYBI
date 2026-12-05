@@ -159,9 +159,11 @@
     <!-- Menú Principal -->
     <string name="menu_title">Main Menu</string>
     <string name="menu_patients">Patients</string>
-    <string name="menu_history">Measurement\nhistory</string>
+    <string name="menu_history">History</string>
     <string name="menu_basic_settings">Basic settings</string>
     <string name="menu_advanced_settings">Advanced settings</string>
+    <string name="menu_customize">Customize</string>
+    <string name="menu_calibrate">Calibration</string>
 
     <!-- Pantalla de Resultados -->
     <string name="results_title">Results Report</string>

@@ -69,6 +69,7 @@ class BasicSettingsActivity : BaseActivity() {
     private lateinit var btnEthernetSettings: LinearLayout
     private lateinit var imgEthernetIcon: ImageView
     private lateinit var txtEthernetStatus: TextView
+    private lateinit var txtEthernetLocalIp: TextView
 
     private lateinit var btnAnyDeskCard: LinearLayout
     private lateinit var imgAnyDeskIcon: ImageView
@@ -176,6 +177,7 @@ class BasicSettingsActivity : BaseActivity() {
         btnEthernetSettings = findViewById(R.id.btnEthernetSettings)
         imgEthernetIcon = findViewById(R.id.imgEthernetIcon)
         txtEthernetStatus = findViewById(R.id.txtEthernetStatus)
+        txtEthernetLocalIp = findViewById(R.id.txtEthernetLocalIp)
 
         btnAnyDeskCard = findViewById(R.id.btnAnyDeskCard)
         imgAnyDeskIcon = findViewById(R.id.imgAnyDeskIcon)
@@ -546,18 +548,28 @@ class BasicSettingsActivity : BaseActivity() {
                 txtEthernetStatus.setTextColor(Color.parseColor("#2E7D32"))
                 imgEthernetIcon.setColorFilter(Color.parseColor("#4CAF50"))
 
+                val ipLocal = obtenerIpEthernet()
+                if (ipLocal.isNotEmpty()) {
+                    txtEthernetLocalIp.text = ipLocal
+                    txtEthernetLocalIp.visibility = View.VISIBLE
+                } else {
+                    txtEthernetLocalIp.visibility = View.GONE
+                }
+
                 // Llamamos a la función asíncrona
                 consultarIpPublica()
             } else {
                 txtEthernetStatus.text = "No conectado"
                 txtEthernetStatus.setTextColor(Color.parseColor("#9E9E9E"))
                 imgEthernetIcon.setColorFilter(Color.parseColor("#9E9E9E"))
+                txtEthernetLocalIp.visibility = View.GONE
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error detectando Ethernet: ${e.message}")
             txtEthernetStatus.text = "No conectado"
             txtEthernetStatus.setTextColor(Color.parseColor("#666666"))
             imgEthernetIcon.setColorFilter(Color.parseColor("#0F3E82"))
+            txtEthernetLocalIp.visibility = View.GONE
         }
     }
 
@@ -581,14 +593,24 @@ class BasicSettingsActivity : BaseActivity() {
 
             if (isFinishing || isDestroyed) return@launch
 
+            val ipLocal = obtenerIpEthernet()
+            if (ipLocal.isNotEmpty()) {
+                txtEthernetLocalIp.text = ipLocal
+                txtEthernetLocalIp.visibility = View.VISIBLE
+            } else {
+                txtEthernetLocalIp.visibility = View.GONE
+            }
+
             if (ipPublica != null) {
                 txtEthernetStatus.text = ipPublica
                 txtEthernetStatus.setTextColor(Color.parseColor("#2E7D32"))
             } else {
                 // Si falla internet, mostramos la IP privada de respaldo
-                val ipLocal = obtenerIpEthernet()
                 txtEthernetStatus.text = if (ipLocal.isNotEmpty()) ipLocal else "Conectado (Sin Internet)"
                 txtEthernetStatus.setTextColor(Color.parseColor("#E65100")) // Color naranja de advertencia
+                if (ipLocal.isNotEmpty()) {
+                    txtEthernetLocalIp.visibility = View.GONE
+                }
             }
         }
     }
