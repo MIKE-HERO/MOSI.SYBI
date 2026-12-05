@@ -88,13 +88,11 @@ dependencies {
     // WebViewAssetLoader: sirve el motor de video de telemedicina desde assets con origen https
     implementation("androidx.webkit:webkit:1.8.0")
 
-    // CameraX
-    implementation("androidx.camera:camera-core:1.3.0")
-    implementation("androidx.camera:camera-camera2:1.3.0")
-    implementation("androidx.camera:camera-lifecycle:1.3.0")
-    implementation("androidx.camera:camera-view:1.3.0")
-// Para PreviewView
-    implementation("androidx.camera:camera-video:1.3.0")
+    // CameraX: NO se usa. La captura de la app es Camera2 (helpers/Camera2Helper), que es lo que
+    // funciona con las cámaras USB de los quioscos. Las cinco dependencias estaban aquí sin que
+    // ninguna clase las importara, y tener las dos APIs delante fue el origen del fallo que se
+    // arregla en este mismo cambio: se soltaba CameraX creyendo que se soltaba la cámara.
+    // Si algún día hiciera falta PreviewView o grabación de vídeo, se vuelven a añadir.
     // ML Kit Face Detection
     implementation("com.google.mlkit:face-detection:16.1.7")
 

@@ -9,7 +9,6 @@ import android.util.Log
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
-import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
@@ -171,6 +170,10 @@ class TelemedicineActivity : BaseActivity() {
      * dispositivo, y se reintenta un poco si todavía no está libre. El resultado va al log pase lo
      * que pase, porque es lo que distingue un fallo de la app de uno del hardware.
      *
+     * De CameraX ya no queda nada, aquí ni en el resto de la app: la captura es Camera2 y punto.
+     * Dejar las dos APIs a la vista invitaba justo al error que había -- soltar una mientras la
+     * que captura es la otra.
+     *
      * La consulta se abre SIEMPRE, salga como salga la comprobación: dejar al paciente sin
      * teleconsulta porque un diagnóstico no convence sería peor que intentarlo.
      */
@@ -178,18 +181,6 @@ class TelemedicineActivity : BaseActivity() {
         val abiertas = Camera2Helper.cuantasAbiertas()
         val cerradas = Camera2Helper.cerrarTodas()
         Log.d(TAG, "📸 Camera2: $abiertas cliente(s) con la cámara abierta, $cerradas cerrada(s) antes de CustomTabs")
-
-        // CameraX no captura nada hoy, pero si algún día se usa aquí hay que soltarlo también.
-        // Es barato y no estorba; lo que no puede volver a pasar es que ESTO sea lo único.
-        try {
-            val future = ProcessCameraProvider.getInstance(applicationContext)
-            future.addListener({
-                runCatching { future.get().unbindAll() }
-                    .onFailure { Log.w(TAG, "⚠️ Error al desvincular CameraX: ${it.message}") }
-            }, ContextCompat.getMainExecutor(this))
-        } catch (e: Exception) {
-            Log.w(TAG, "⚠️ Error al acceder a ProcessCameraProvider: ${e.message}")
-        }
 
         lifecycleScope.launch {
             val veredicto = esperarCamaraLibre()
