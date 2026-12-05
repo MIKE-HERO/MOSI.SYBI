@@ -30,6 +30,24 @@ object DiagnosticoCamara {
         return runCatching { cameraManager?.cameraIdList?.toList().orEmpty() }.getOrDefault(emptyList())
     }
 
+    /**
+     * El id de la camara que de verdad usa la videollamada: la EXTERNA (USB)
+     * si la hay, y si no la primera de la lista. Es la que hay que comprobar
+     * antes de cederle el dispositivo al navegador; mirar la frontal interna
+     * no dice nada del problema real de la cabina.
+     */
+    fun idCamaraPreferida(context: Context): String? {
+        val manager = context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager ?: return null
+        val ids = runCatching { manager.cameraIdList.toList() }.getOrDefault(emptyList())
+        val externa = ids.firstOrNull { id ->
+            runCatching {
+                manager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) ==
+                    CameraCharacteristics.LENS_FACING_EXTERNAL
+            }.getOrDefault(false)
+        }
+        return externa ?: ids.firstOrNull()
+    }
+
     fun generar(context: Context): String {
         val lineas = mutableListOf<String>()
         val pm = context.packageManager
@@ -105,8 +123,9 @@ object DiagnosticoCamara {
      * videollamada (getUserMedia colgado) es del controlador/hardware de la cámara —también se
      * colgaría o fallaría aquí— o algo propio de Chromium/apiRTC —aquí abriría bien.
      *
-     * Se ejecuta solo cuando el usuario pulsa el diagnóstico, nunca durante una consulta real, así
-     * que no compite por la cámara con una llamada en curso.
+     * Se ejecuta en dos sitios, y en ninguno compite con una llamada en curso: cuando el usuario
+     * pulsa el diagnóstico, y en TelemedicineActivity.abrirConsulta() JUSTO ANTES de abrir el
+     * navegador, para comprobar que la cámara quedó libre. Abre y cierra de inmediato.
      */
     suspend fun probarApertura(context: Context, id: String, timeoutMs: Long = 6000): String {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA)
