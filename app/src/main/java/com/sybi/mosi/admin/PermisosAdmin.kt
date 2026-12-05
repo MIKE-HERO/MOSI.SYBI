@@ -110,5 +110,31 @@ object PermisosAdmin {
         }
     }
 
+    /**
+     * Asegura que el permiso de superposición (SYSTEM_ALERT_WINDOW) esté activo.
+     * Intenta vía Device Policy Manager y falla a root (appops) si es necesario.
+     */
+    fun asegurarPermisoOverlay(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && android.provider.Settings.canDrawOverlays(context)) {
+            return true
+        }
+        concederOverlay(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && android.provider.Settings.canDrawOverlays(context)) {
+            return true
+        }
+        try {
+            val p = Runtime.getRuntime().exec(arrayOf("su", "-c", "appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow"))
+            p.waitFor()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error concediendo overlay via root: ${e.message}")
+        }
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            android.provider.Settings.canDrawOverlays(context)
+        } else {
+            true
+        }
+    }
+
+
 
 }

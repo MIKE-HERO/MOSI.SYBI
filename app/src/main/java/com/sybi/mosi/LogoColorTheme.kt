@@ -6,95 +6,69 @@ import androidx.palette.graphics.Palette
 import kotlin.random.Random
 
 /**
- * Genera los 5 colores de fondo del modo multicolor: uno de la gama de
- * verdes, uno de azules, uno de rojos, uno en escala de grises, y un
- * "comodín" de una gama intermedia (amarillo, naranja o violeta). El rango
- * de saturación/brillo va de tonos oscuros y mate hasta casi tan vivo como
- * el azul marino de la paleta predefinida (#0F3E82), para que haya variedad
- * y ese tono también sea alcanzable, manteniendo contraste con el logo.
+ * Genera los 5 colores del modo multicolor. Todos son colores primarios o tonalidades
+ * muy vivas y alegres (alta saturación y brillo), evitando completamente grises, cafés
+ * y tonos oscuros o apagados.
  */
 object LogoColorTheme {
 
-    private const val SATURATION_MIN = 0.35f
-    private const val SATURATION_MAX = 0.90f
-    private const val VALUE_MIN = 0.16f
-    private const val VALUE_MAX = 0.55f
+    private const val SATURATION_MIN = 0.75f
+    private const val SATURATION_MAX = 1.00f
+    private const val VALUE_MIN = 0.80f
+    private const val VALUE_MAX = 1.00f
 
-    // El gris no tiene saturación que lo distinga, así que su rango de
-    // brillo se mantiene aparte para no verse casi negro en el extremo bajo.
-    private const val GRAY_VALUE_MIN = 0.25f
-    private const val GRAY_VALUE_MAX = 0.55f
-
-    private val HUE_VERDE = 85f..160f
-    private val HUE_AZUL = 195f..255f
-    private val HUE_ROJO = -15f..16f // envuelve alrededor de 0°
-
-    private val HUES_COMODIN = listOf(
-        45f..65f,   // amarillo
-        18f..40f,   // naranja
-        265f..292f, // violeta
+    // Espectros de tonos vivos y primarios
+    private val HUES_VIVOS = listOf(
+        -10f..15f,   // Rojo / Carmesí primario (envuelve a través de 0°)
+        30f..50f,    // Naranja vivo
+        55f..65f,    // Amarillo intenso
+        110f..145f,  // Verde brillante / Esmeralda
+        175f..200f,  // Cian / Turquesa vivo
+        215f..245f,  // Azul primario / Azul rey
+        265f..290f,  // Violeta / Púrpura vivo
+        310f..335f   // Rosa / Magenta intenso
     )
 
-    // Desfases de tono (en grados) respecto al color del logo. NINGUNO es 0°, así que ningún
-    // color de la paleta es el propio color del logo: los cuatro CONTRASTAN con él y entre sí,
-    // rotados por la rueda de color. Un gris neutro cierra la paleta. Así un logo verde da
-    // tonos distintos y contrastantes (y no un verde idéntico al logo como primer color).
-    private val DESFASES_TONO = listOf(270f, 150f, 210f, 90f)
+    // Desfases de tono (en grados) para generar contraste armonioso desde un color semilla
+    private val DESFASES_TONO = listOf(0f, 72f, 144f, 216f, 288f)
 
     /**
-     * Genera la paleta de 5 colores a partir del logo cargado, tomándolo como SEMILLA: usa el
-     * tono (hue) del color dominante del logo y genera cuatro colores que contrastan con él
-     * rotando ese tono en la rueda de color, todos en el mismo rango mate (ni brillantes ni muy
-     * saturados), más un gris neutro. Ninguno repite el color del logo. Si el logo no da un
-     * color utilizable, cae en [generateRandomPalette].
+     * Genera la paleta de 5 colores vivos a partir del logo cargado.
+     * Si no se extrae un tono utilizable, utiliza la paleta primaria aleatoria.
      */
     fun generatePaletteFromBitmap(bitmap: Bitmap): List<Int> {
         val palette = runCatching {
-            Palette.from(bitmap).maximumColorCount(24).generate()
+            Palette.from(bitmap).maximumColorCount(32).generate()
         }.getOrNull() ?: return generateRandomPalette()
 
-        val dominante = palette.dominantSwatch
-            ?: palette.vibrantSwatch
-            ?: palette.mutedSwatch
-            ?: palette.darkVibrantSwatch
+        val dominante = palette.vibrantSwatch
             ?: palette.lightVibrantSwatch
+            ?: palette.dominantSwatch
+            ?: palette.darkVibrantSwatch
             ?: return generateRandomPalette()
 
         val hueBase = FloatArray(3).also { Color.colorToHSV(dominante.rgb, it) }[0]
 
-        val colores = DESFASES_TONO.map { desfase ->
+        return DESFASES_TONO.map { desfase ->
             val hue = (hueBase + desfase + 360f) % 360f
             val sat = randomInRange(SATURATION_MIN, SATURATION_MAX)
-            val value = randomInRange(VALUE_MIN, VALUE_MAX)
-            Color.HSVToColor(floatArrayOf(hue, sat, value))
-        }.toMutableList()
-
-        // Un gris neutro que siempre contrasta y descansa la vista.
-        colores += randomGray()
-
-        return colores.take(5)
+            val valVal = randomInRange(VALUE_MIN, VALUE_MAX)
+            Color.HSVToColor(floatArrayOf(hue, sat, valVal))
+        }
     }
 
+    /**
+     * Genera 5 colores primarios y vivos completamente aleatorios y distintos entre sí.
+     */
     fun generateRandomPalette(): List<Int> {
-        return listOf(
-            randomColorInHueRange(HUE_VERDE),
-            randomColorInHueRange(HUE_AZUL),
-            randomColorInHueRange(HUE_ROJO),
-            randomGray(),
-            randomColorInHueRange(HUES_COMODIN.random()),
-        )
-    }
-
-    private fun randomColorInHueRange(range: ClosedFloatingPointRange<Float>): Int {
-        val hue = (randomInRange(range.start, range.endInclusive) + 360f) % 360f
-        val saturation = randomInRange(SATURATION_MIN, SATURATION_MAX)
-        val value = randomInRange(VALUE_MIN, VALUE_MAX)
-        return Color.HSVToColor(floatArrayOf(hue, saturation, value))
-    }
-
-    private fun randomGray(): Int {
-        val value = randomInRange(GRAY_VALUE_MIN, GRAY_VALUE_MAX)
-        return Color.HSVToColor(floatArrayOf(0f, 0f, value))
+        val selectedHues = HUES_VIVOS.shuffled().take(5)
+        return selectedHues.map { range ->
+            val rawHue = randomInRange(range.start, range.endInclusive)
+            val hue = (rawHue + 360f) % 360f
+            val saturation = randomInRange(SATURATION_MIN, SATURATION_MAX)
+            val value = randomInRange(VALUE_MIN, VALUE_MAX)
+            Color.HSVToColor(floatArrayOf(hue, saturation, value))
+        }
     }
 
     private fun randomInRange(min: Float, max: Float): Float {

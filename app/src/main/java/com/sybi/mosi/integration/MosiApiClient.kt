@@ -212,12 +212,17 @@ class MosiApiClient(private val context: Context) {
     }
 
     fun enviarTelemetria(requestId: String, telemetry: JSONObject) {
+        val route = MosiSecureStore.rutaTelemetria(context)
+        val serial = requireSerial()
+        val deviceId = MosiSecureStore.deviceId(context)
+        android.util.Log.d("MosiApiClient", "📤 [TELEMETRIA] POST a ruta: $route | Serial: $serial | DeviceId: $deviceId | RequestId: $requestId")
         val body = JSONObject()
             .put("request_id", requestId)
-            .put("numero_serie", requireSerial())
-            .put("device_id", MosiSecureStore.deviceId(context))
+            .put("numero_serie", serial)
+            .put("device_id", deviceId)
             .put("telemetria", telemetry)
-        post(MosiSecureStore.rutaTelemetria(context), body, authenticated = true)
+        val resp = post(route, body, authenticated = true)
+        android.util.Log.d("MosiApiClient", "📥 [TELEMETRIA] Respuesta exitosa recibida: $resp")
     }
 
     fun consultarActualizacion(requestId: String = UUID.randomUUID().toString()): MosiAvailableUpdate? {
@@ -322,8 +327,10 @@ class MosiApiClient(private val context: Context) {
         authenticated: Boolean,
         extraHeaders: Map<String, String> = emptyMap()
     ): JSONObject {
+        val url = resolveRoute(route)
+        android.util.Log.d("MosiApiClient", "🌐 [API] POST request a URL: $url | Autenticado: $authenticated")
         val requestBuilder = Request.Builder()
-            .url(resolveRoute(route))
+            .url(url)
             .header("Accept", "application/json")
             .post(body.toString().toRequestBody(JSON))
         if (authenticated) {
@@ -334,6 +341,7 @@ class MosiApiClient(private val context: Context) {
         extraHeaders.forEach { (name, value) -> requestBuilder.header(name, value) }
         client.newCall(requestBuilder.build()).execute().use { response ->
             val text = response.body?.string().orEmpty()
+            android.util.Log.d("MosiApiClient", "🌐 [API] HTTP ${response.code} respuesta para $url | Cuerpo: ${text.take(500)}")
             if (!response.isSuccessful) {
                 if (authenticated && (response.code == 401 || response.code == 403)) {
                     MosiSecureStore.borrarActivacion(context)

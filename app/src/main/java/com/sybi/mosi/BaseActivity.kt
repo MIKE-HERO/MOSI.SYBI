@@ -25,12 +25,8 @@ open class BaseActivity : AppCompatActivity() {
     private val keyboardHelper by lazy { KeyboardDismissHelper(window) { hideKeyboardAndClearFocus() } }
 
     // ── Modo multicolor (ciclo del color de marca) ─────────────────────────────────────
-    // Solo la pantalla de inicio cicla los colores, con transición suave (MainActivity
-    // sobrescribe debeAnimarMulticolor() para activarlo). Mientras cicla, va guardando el
-    // color "vivo" actual en AppPrefs. Las demás pantallas NO ciclan: al abrir toman ese
-    // color vivo —el que la pantalla de inicio tenía al momento de salir— y se quedan ahí,
-    // sin transición. Todas se repintan vía el aviso "ACTION_UPDATE_THEME" que ya sabían
-    // escuchar, así que no hace falta tocar cada pantalla.
+    // Solo MainActivity sobrescribe debeAnimarMulticolor() a true para ciclar el modo multicolor.
+    // Las demás pantallas mantienen únicamente el color de tema configurado (BackgroundColor).
     private val multicolorHandler = Handler(Looper.getMainLooper())
     private var multicolorRunnable: Runnable? = null
     private var multicolorAnimator: ValueAnimator? = null
@@ -42,9 +38,12 @@ open class BaseActivity : AppCompatActivity() {
     /** La pantalla de inicio la sobrescribe a true para ser la única que cicla (animado). */
     protected open fun debeAnimarMulticolor(): Boolean = false
 
+    /** Sobrescribible por MainActivity para actualizar la UI cuando cambia el color del ciclo. */
+    protected open fun onMulticolorColorChanged(colorInt: Int) {}
+
     companion object {
-        private const val MULTICOLOR_INTERVAL_MS = 150_000L // 2.5 minutos entre cada cambio
-        private const val MULTICOLOR_TRANSITION_MS = 5000L  // duración de la transición suave
+        private const val MULTICOLOR_INTERVAL_MS = 30_000L // 2.5 minutos entre cada cambio
+        private const val MULTICOLOR_TRANSITION_MS = 3000L  // duración de la transición suave
         private const val PREF_MULTICOLOR_INDEX = "MulticolorCurrentIndex"
         private const val PREF_MULTICOLOR_VIVO = "MulticolorColorVivo"
     }
@@ -55,7 +54,6 @@ open class BaseActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Evitar que el teclado se abra automáticamente al entrar a la pantalla
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
     }
 
@@ -70,16 +68,51 @@ open class BaseActivity : AppCompatActivity() {
         keyboardHelper.attach()
         registrarReceptorAjustesMulticolor()
         iniciarCicloMulticolorSiAplica()
+        registrarReceptorNavegacion()
+        aplicarModoNavegacion()
     }
 
     override fun onPause() {
         super.onPause()
         keyboardHelper.detach()
-        // Al salir de la pantalla que cicla, dejamos guardado el color exacto en el que se
-        // quedó, para que la siguiente pantalla lo tome tal cual (sin transición).
         if (debeAnimarMulticolor()) guardarColorVivo(multicolorColorVivo)
         detenerCicloMulticolor()
         desregistrarReceptorAjustesMulticolor()
+        desregistrarReceptorNavegacion()
+    }
+
+    private var navigationReceiver: BroadcastReceiver? = null
+
+    private fun registrarReceptorNavegacion() {
+        if (navigationReceiver != null) return
+        navigationReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                aplicarModoNavegacion()
+            }
+        }
+        LocalBroadcastManager.getInstance(this).registerReceiver(
+            navigationReceiver!!,
+            IntentFilter("ACTION_UPDATE_NAVIGATION")
+        )
+    }
+
+    private fun desregistrarReceptorNavegacion() {
+        navigationReceiver?.let {
+            try { LocalBroadcastManager.getInstance(this).unregisterReceiver(it) } catch (_: Exception) {}
+        }
+        navigationReceiver = null
+    }
+
+    protected fun aplicarModoNavegacion() {
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            aplicarModoNavegacion()
+        }
     }
 
     // ── Implementación del ciclo multicolor ─────────────────────────────────────────────
@@ -88,8 +121,6 @@ open class BaseActivity : AppCompatActivity() {
         if (multicolorSettingsReceiver != null) return
         multicolorSettingsReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                // Cambiaron los ajustes de multicolor (se activó/desactivó o se regeneró la
-                // paleta): reiniciamos el ciclo para que tome los valores nuevos de inmediato.
                 detenerCicloMulticolor()
                 iniciarCicloMulticolorSiAplica()
             }
@@ -108,8 +139,13 @@ open class BaseActivity : AppCompatActivity() {
     }
 
     private fun iniciarCicloMulticolorSiAplica() {
+        if (!debeAnimarMulticolor()) return
+
         val prefs = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("MulticolorEnabled", false)) return
+        if (!prefs.getBoolean("MulticolorEnabled", false)) {
+            detenerCicloMulticolor()
+            return
+        }
 
         val guardados = prefs.getString("MulticolorColors", null)
         multicolorColors = guardados?.split(",")?.mapNotNull { hex ->
@@ -117,20 +153,10 @@ open class BaseActivity : AppCompatActivity() {
         } ?: emptyList()
         if (multicolorColors.size < 2) return
 
-        // El color del que partimos: el "vivo" que dejó la pantalla de inicio al salir.
-        multicolorColorVivo = runCatching {
-            Color.parseColor(prefs.getString(PREF_MULTICOLOR_VIVO, null))
-        }.getOrDefault(multicolorColors[0])
-
-        if (!debeAnimarMulticolor()) {
-            // Pantallas que no ciclan: toman el color vivo tal cual y se quedan ahí.
-            emitirCambioDeColor(multicolorColorVivo)
-            return
-        }
-
-        // Pantalla de inicio: cicla con transición suave, arrancando desde el color vivo.
         multicolorIndex = prefs.getInt(PREF_MULTICOLOR_INDEX, 0).coerceIn(0, multicolorColors.size - 1)
-        emitirCambioDeColor(multicolorColorVivo)
+        multicolorColorVivo = multicolorColors[multicolorIndex]
+
+        onMulticolorColorChanged(multicolorColorVivo)
         programarSiguienteCambioMulticolor()
     }
 
@@ -154,17 +180,11 @@ open class BaseActivity : AppCompatActivity() {
             duration = MULTICOLOR_TRANSITION_MS
             addUpdateListener { anim ->
                 multicolorColorVivo = anim.animatedValue as Int
-                emitirCambioDeColor(multicolorColorVivo)
+                onMulticolorColorChanged(multicolorColorVivo)
             }
             start()
         }
         programarSiguienteCambioMulticolor()
-    }
-
-    private fun emitirCambioDeColor(color: Int) {
-        val hex = String.format("#%06X", 0xFFFFFF and color)
-        LocalBroadcastManager.getInstance(this)
-            .sendBroadcast(Intent("ACTION_UPDATE_THEME").putExtra("new_color", hex))
     }
 
     private fun guardarColorVivo(color: Int) {
@@ -187,10 +207,6 @@ open class BaseActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
-    /**
-     * Previene que el primer EditText u otro campo de entrada obtenga el foco
-     * e invoque el teclado al abrir la pantalla.
-     */
     fun preventInitialFocus() {
         val rootView = findViewById<View>(android.R.id.content)
         rootView?.isFocusableInTouchMode = true
@@ -199,9 +215,6 @@ open class BaseActivity : AppCompatActivity() {
         hideKeyboard()
     }
 
-    /**
-     * Oculta el teclado suave y quita el foco de cualquier vista enfocada actualmente.
-     */
     fun hideKeyboardAndClearFocus() {
         val focusView = currentFocus ?: findViewById(android.R.id.content)
         if (focusView != null) {
@@ -214,9 +227,6 @@ open class BaseActivity : AppCompatActivity() {
         rootView?.requestFocus()
     }
 
-    /**
-     * Oculta el teclado sin modificar el foco.
-     */
     fun hideKeyboard() {
         val focusView = currentFocus ?: findViewById(android.R.id.content)
         if (focusView != null) {
@@ -225,10 +235,6 @@ open class BaseActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * Comportamiento de teclado para un Diálogo: no se abre solo, se queda fijo y se oculta con el
-     * botón "Ocultar teclado" o al tocar fuera de los campos de texto.
-     */
     fun setupDialogKeyboardBehavior(dialog: android.app.Dialog) {
         val dialogWindow = dialog.window ?: return
         dialogWindow.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)

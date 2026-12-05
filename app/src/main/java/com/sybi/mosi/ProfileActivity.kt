@@ -132,15 +132,7 @@ class ProfileActivity : BaseActivity() {
 
         // Obtener el color del tema según la preferencia de LogoSettings
         val prefs = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
-        val isMulticolor = prefs.getBoolean("MulticolorEnabled", false)
-        val themeColorHex = if (isMulticolor) {
-            prefs.getString("MulticolorColorVivo", null)
-                ?: prefs.getString("BackgroundColor", currentColor)
-                ?: currentColor
-        } else {
-            prefs.getString("BackgroundColor", currentColor)
-                ?: currentColor
-        }
+        val themeColorHex = prefs.getString("BackgroundColor", currentColor) ?: currentColor
 
         val themeColorInt = try {
             Color.parseColor(themeColorHex)

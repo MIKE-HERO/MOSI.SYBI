@@ -21,7 +21,6 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
@@ -46,7 +45,6 @@ import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.FileOutputStream
-import java.io.InputStream
 
 class LogoSettingsActivity : BaseActivity() {
 
@@ -69,7 +67,7 @@ class LogoSettingsActivity : BaseActivity() {
         val rootView = findViewById<View>(android.R.id.content)
         val sideBar = findViewById<View>(R.id.themeAccentBar)
 
-        // Inicializar TODAS las vistas ANTES de declarar el receiver
+        // Inicializar vistas
         btnChangeLogo = findViewById(R.id.btnChangeLogo)
         etMainTitle = findViewById(R.id.etMainTitle)
         btnSaveTitle = findViewById(R.id.btnSaveTitle)
@@ -119,7 +117,6 @@ class LogoSettingsActivity : BaseActivity() {
         }
         LocalBroadcastManager.getInstance(this)
             .registerReceiver(colorReceiver, IntentFilter("ACTION_UPDATE_THEME"))
-        // ------------------------------------------------
 
         loadSavedTitle()
         loadSavedLogo()
@@ -140,21 +137,16 @@ class LogoSettingsActivity : BaseActivity() {
             openGallery()
         }
 
-        // 4. Configurar botones de colores predefinidos
+        // 4. Configurar botones de colores predefinidos y fondos
         setupColorButtons()
         setupBackgroundButtons()
-        findViewById<View>(R.id.btnGoToBackgrounds).setOnClickListener {
-            val scroll = findViewById<ScrollView>(R.id.customizationScroll)
-            val card = findViewById<View>(R.id.backgroundSelectorCard)
-            scroll.post { scroll.smoothScrollTo(0, card.top) }
-        }
 
         // 5. Botón Paleta de colores personalizada
         btnCustomColor.setOnClickListener {
             showColorPickerDialog()
         }
 
-        // 6. Modo multicolor
+        // 6. Modo multicolor (Switch, botón regenerar y círculos botones)
         setupMulticolorSection()
     }
 
@@ -173,6 +165,18 @@ class LogoSettingsActivity : BaseActivity() {
 
         btnRegenerateColors.setOnClickListener {
             regenerateMulticolorColors()
+        }
+
+        // Configurar cada círculo como un botón que abre el selector de color individual
+        for (i in multicolorDots.indices) {
+            val dotView = multicolorDots[i]
+            val parentCard = dotView.parent as? View
+            val clickTarget = parentCard ?: dotView
+            clickTarget.isClickable = true
+            clickTarget.isFocusable = true
+            clickTarget.setOnClickListener {
+                showColorPickerDialogForDot(i)
+            }
         }
     }
 
@@ -207,7 +211,7 @@ class LogoSettingsActivity : BaseActivity() {
                 })
                 .build()
             imageLoader.enqueue(request)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             guardarYMostrarPaletaMulticolor(LogoColorTheme.generateRandomPalette())
         }
     }
@@ -217,14 +221,14 @@ class LogoSettingsActivity : BaseActivity() {
         prefs.edit().putString("MulticolorColors", hexColors).apply()
         showMulticolorPreview(colors)
         notifyMulticolorChanged()
-        Toast.makeText(this, "Colores regenerados", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Paleta de multicolor actualizada", Toast.LENGTH_SHORT).show()
     }
 
     private fun loadMulticolorPreview() {
         val saved = prefs.getString("MulticolorColors", null)
         val colors = if (!saved.isNullOrBlank()) {
             saved.split(",").mapNotNull { hex ->
-                try { Color.parseColor(hex) } catch (e: Exception) { null }
+                try { Color.parseColor(hex) } catch (_: Exception) { null }
             }
         } else {
             emptyList()
@@ -273,7 +277,7 @@ class LogoSettingsActivity : BaseActivity() {
 
     private fun loadCurrentColor() {
         val defaultColor = "#0F3E82"
-        val savedColor = prefs.getString("BackgroundColor", defaultColor)
+        val savedColor = prefs.getString("BackgroundColor", defaultColor) ?: defaultColor
         viewColorPreview.setBackgroundColor(Color.parseColor(savedColor))
     }
 
@@ -305,7 +309,7 @@ class LogoSettingsActivity : BaseActivity() {
                 .build()
 
             imageLoader.enqueue(request)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             imageView.setImageResource(R.drawable.sybi_logo_blanco)
         }
     }
@@ -314,12 +318,12 @@ class LogoSettingsActivity : BaseActivity() {
         val colorMap = mapOf(
             R.id.btnColorAzul to "#0F3E82",
             R.id.btnColorCian to "#00FFFF",
-            R.id.btnColorRojo to "#D32F2F",
             R.id.btnColorVerde to "#388E3C",
             R.id.btnColorAmarillo to "#FBC02D",
             R.id.btnColorNaranja to "#F57C00",
-            R.id.btnColorMorado to "#7B1FA2",
+            R.id.btnColorRojo to "#D32F2F",
             R.id.btnColorRosa to "#E91E63",
+            R.id.btnColorMorado to "#7B1FA2",
             R.id.btnColorGris to "#757575"
         )
 
@@ -335,10 +339,10 @@ class LogoSettingsActivity : BaseActivity() {
             R.id.btnBackgroundAzul to "azul",
             R.id.btnBackgroundTurquesa to "turquesa",
             R.id.btnBackgroundMorado to "morado",
-            R.id.btnBackgroundBlanco to "blanco"   // ✅ NUEVO
+            R.id.btnBackgroundBlanco to "blanco"
         )
         backgrounds.forEach { (viewId, key) ->
-            findViewById<View>(viewId).setOnClickListener {
+            findViewById<View>(viewId)?.setOnClickListener {
                 prefs.edit().putString("MedicalBackground", key).apply()
                 LocalBroadcastManager.getInstance(this).sendBroadcast(
                     Intent("ACTION_UPDATE_BACKGROUND").putExtra("background", key)
@@ -367,15 +371,49 @@ class LogoSettingsActivity : BaseActivity() {
         val intent = Intent("ACTION_UPDATE_THEME")
         intent.putExtra("new_color", hexColor)
         LocalBroadcastManager.getInstance(this).sendBroadcast(intent)
+        notifyMulticolorChanged()
 
         Toast.makeText(this, "¡Color actualizado en toda la app!", Toast.LENGTH_SHORT).show()
     }
 
     private fun showColorPickerDialog() {
         val savedColorHex = prefs.getString("BackgroundColor", "#0F3E82") ?: "#0F3E82"
+        showColorPickerDialogCustom("Paleta de colores del tema", savedColorHex) { selectedHex ->
+            changeColor(selectedHex)
+        }
+    }
+
+    private fun showColorPickerDialogForDot(index: Int) {
+        val saved = prefs.getString("MulticolorColors", null)
+        val colors = if (!saved.isNullOrBlank()) {
+            saved.split(",").mapNotNull { hex ->
+                try { Color.parseColor(hex) } catch (_: Exception) { null }
+            }.toMutableList()
+        } else {
+            LogoColorTheme.generateRandomPalette().toMutableList()
+        }
+        val fallback = Color.parseColor("#0F3E82")
+        val currentColorInt = colors.getOrNull(index) ?: fallback
+        val initialHex = String.format("#%06X", 0xFFFFFF and currentColorInt)
+
+        showColorPickerDialogCustom("Personalizar color ${index + 1} de la paleta", initialHex) { selectedHex ->
+            val selectedColorInt = try { Color.parseColor(selectedHex) } catch (_: Exception) { fallback }
+            while (colors.size <= index) {
+                colors.add(fallback)
+            }
+            colors[index] = selectedColorInt
+            guardarYMostrarPaletaMulticolor(colors)
+        }
+    }
+
+    private fun showColorPickerDialogCustom(
+        dialogTitle: String,
+        initialColorHex: String,
+        onColorSelected: (String) -> Unit
+    ) {
         var currentColor = try {
-            Color.parseColor(savedColorHex)
-        } catch (e: Exception) {
+            Color.parseColor(initialColorHex)
+        } catch (_: Exception) {
             Color.parseColor("#0F3E82")
         }
 
@@ -520,11 +558,11 @@ class LogoSettingsActivity : BaseActivity() {
         })
 
         val dialog = AlertDialog.Builder(this)
-            .setTitle("Paleta de colores")
+            .setTitle(dialogTitle)
             .setView(container)
             .setPositiveButton("Aceptar") { _, _ ->
                 val hexString = String.format("#%02X%02X%02X", Color.red(currentColor), Color.green(currentColor), Color.blue(currentColor))
-                changeColor(hexString)
+                onColorSelected(hexString)
             }
             .setNegativeButton("Cancelar", null)
             .create()
@@ -557,10 +595,6 @@ class LogoSettingsActivity : BaseActivity() {
 
                     Toast.makeText(this, "Logo actualizado correctamente", Toast.LENGTH_SHORT).show()
 
-                    // Guardar en el servidor solo tiene sentido para SVG: es el único formato que
-                    // ClienteLogoCache intenta primero (construirUrlSvgHermana) y el que de verdad
-                    // queremos distribuir al resto de kioscos de este cliente. Un PNG/JPG cargado
-                    // aquí se queda como configuración puramente local de este dispositivo.
                     if (savedPath.endsWith(".svg", ignoreCase = true)) {
                         ofrecerGuardarImagenParaCliente(File(savedPath))
                     }
@@ -573,18 +607,13 @@ class LogoSettingsActivity : BaseActivity() {
         }
     }
 
-    /**
-     * Tras cargar un SVG localmente, pregunta si además se quiere subir al servidor como
-     * imagen oficial del cliente ACTIVO del dispositivo (el mismo que usa ClienteLogoCache),
-     * y en qué slot (logo izquierdo, logo derecho o firma).
-     */
     private fun ofrecerGuardarImagenParaCliente(archivoSvg: File) {
         val idCliente = TelemedicineSettingsActivity.getCliente(this)
         if (idCliente.isBlank()) {
-            return // Sin cliente activo configurado: no hay a quién asociar la imagen en el servidor.
+            return
         }
 
-        val slots = ClienteLogoCache.SLOTS // [("izq","Logo izquierdo"), ("der","Logo derecho"), ("firma","Firma")]
+        val slots = ClienteLogoCache.SLOTS
         val etiquetas = slots.map { it.second }.toTypedArray()
         var slotElegido = slots.first().first
 
@@ -598,7 +627,6 @@ class LogoSettingsActivity : BaseActivity() {
             .show()
     }
 
-    /** Códigos de error documentados por el backend para POST usuariosWeb/logosCliente. */
     private fun mensajeParaCodigoError(codigo: String?): String = when (codigo) {
         "1" -> "Falta el id del cliente"
         "2" -> "Slot inválido"
@@ -614,14 +642,12 @@ class LogoSettingsActivity : BaseActivity() {
         else -> "Error desconocido del servidor (código $codigo)"
     }
 
-    /** "izq"/"der"/"firma" (códigos internos de ClienteLogoCache) → valor que espera el backend. */
     private fun slotParaServidor(slotInterno: String): String = when (slotInterno) {
         "izq" -> "izquierdo"
         "der" -> "derecho"
         else -> "firma"
     }
 
-    /** Envía el SVG al servidor para que quede como la imagen oficial del cliente en ese slot. */
     private fun subirImagenClienteAlServidor(idCliente: String, slotInterno: String, archivo: File) {
         Toast.makeText(this, "Subiendo imagen al servidor...", Toast.LENGTH_SHORT).show()
         val etiquetaSlot = ClienteLogoCache.SLOTS.firstOrNull { it.first == slotInterno }?.second ?: slotInterno
@@ -660,11 +686,6 @@ class LogoSettingsActivity : BaseActivity() {
         return try {
             val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
 
-            // El content:// URI de "Descargas" (com.android.providers.downloads.documents) es
-            // un ID numérico que NO conserva el nombre/extensión real del archivo (p. ej.
-            // ".../document/135"), así que ni el MIME type ni el propio URI son confiables para
-            // detectar SVG. Se revisan los primeros bytes del contenido en vez de confiar en
-            // metadata que el proveedor puede no exponer.
             val mimeType = contentResolver.getType(uri)
             val isSvg = mimeType == "image/svg+xml" ||
                 uri.toString().endsWith(".svg", ignoreCase = true) ||
@@ -675,12 +696,11 @@ class LogoSettingsActivity : BaseActivity() {
             FileOutputStream(logoFile).use { it.write(bytes) }
 
             logoFile.absolutePath
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         }
     }
 
-    /** Revisa si los primeros bytes del archivo contienen una etiqueta <svg (sin depender de MIME/URI). */
     private fun parecesSerSvg(bytes: ByteArray): Boolean {
         val encabezado = String(bytes, 0, minOf(bytes.size, 2048), Charsets.UTF_8)
         return encabezado.contains("<svg", ignoreCase = true)
@@ -694,7 +714,7 @@ class LogoSettingsActivity : BaseActivity() {
         }
         try {
             pickImageLauncher.launch(intent)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             val fallbackIntent = Intent(Intent.ACTION_PICK).apply {
                 type = "image/*"
             }

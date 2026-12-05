@@ -41,6 +41,9 @@
                 <Button android:id="@+id/btnUseActivationCode" android:layout_width="match_parent"
                     android:layout_height="wrap_content" android:layout_marginTop="8dp"
                     android:text="Usar código de activación (recuperación)" />
+                <Button android:id="@+id/btnSkipActivation" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:layout_marginTop="8dp"
+                    android:text="Omitir activación" />
             </LinearLayout>
 
             <LinearLayout android:id="@+id/panelCabin" android:layout_width="match_parent"

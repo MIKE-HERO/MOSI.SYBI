@@ -97,6 +97,39 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
+            <!-- BOTÓN NAVEGACIÓN -->
+            <LinearLayout
+                android:id="@+id/btnToggleNavigation"
+                android:layout_width="wrap_content"
+                android:layout_height="58dp"
+                android:layout_marginEnd="12dp"
+                android:background="@drawable/bg_settings_card"
+                android:clickable="true"
+                android:elevation="3dp"
+                android:focusable="true"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:paddingStart="16dp"
+                android:paddingEnd="16dp">
+
+                <ImageView
+                    android:id="@+id/iconToggleNavigation"
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:src="@drawable/ic_navigation"
+                    app:tint="#31536A" />
+
+                <TextView
+                    android:id="@+id/txtToggleNavigation"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="Navegación: --"
+                    android:textColor="#31536A"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
             <!-- BOTÓN CERRAR APP -->
             <LinearLayout
                 android:id="@+id/btnCloseApp"

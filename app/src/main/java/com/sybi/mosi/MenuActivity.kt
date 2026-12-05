@@ -54,15 +54,7 @@ class MenuActivity : BaseActivity() {
             .registerReceiver(colorReceiver, IntentFilter("ACTION_UPDATE_THEME"))
 
         val prefs = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
-        val isMulticolor = prefs.getBoolean("MulticolorEnabled", false)
-        val savedColorHex = if (isMulticolor) {
-            prefs.getString("MulticolorColorVivo", null)
-                ?: prefs.getString("BackgroundColor", "#31536A")
-                ?: "#31536A"
-        } else {
-            prefs.getString("BackgroundColor", "#31536A")
-                ?: "#31536A"
-        }
+        val savedColorHex = prefs.getString("BackgroundColor", "#31536A") ?: "#31536A"
         val themeColorInt = try {
             Color.parseColor(savedColorHex)
         } catch (_: Exception) {
@@ -80,6 +72,11 @@ class MenuActivity : BaseActivity() {
         // Botón Reiniciar
         findViewById<View>(R.id.btnRebootDevice)?.setOnClickListener {
             reiniciarDispositivo()
+        }
+
+        // Botón Asistencia (AnyDesk)
+        findViewById<View>(R.id.btnAnyDesk)?.setOnClickListener {
+            abrirAsistenciaAnyDesk()
         }
 
 
@@ -109,7 +106,17 @@ class MenuActivity : BaseActivity() {
             }
         }
 
-        // 5. Reporte Diario
+        // 5. Personalizar (copiado de Ajustes Avanzados)
+        findViewById<LinearLayout>(R.id.btnLogoSettingsMenu)?.setOnClickListener {
+            startActivity(Intent(this, LogoSettingsActivity::class.java))
+        }
+
+        // 6. Calibrar Altura y Peso (redirección a CalibrateActivity)
+        findViewById<LinearLayout>(R.id.btnCalibrateMenu)?.setOnClickListener {
+            startActivity(Intent(this, CalibrateActivity::class.java))
+        }
+
+        // 7. Reporte Diario
         findViewById<View>(R.id.btnDailyReportMenu)?.setOnClickListener {
             mostrarDialogoReporteDiario()
         }
@@ -119,16 +126,7 @@ class MenuActivity : BaseActivity() {
         val prefs = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
         val savedPassword = prefs.getString("ConfigAdvancedPassword", "111111") ?: "111111"
 
-        val isMulticolor = prefs.getBoolean("MulticolorEnabled", false)
-        val savedColorHex = if (isMulticolor) {
-            prefs.getString("MulticolorColorVivo", null)
-                ?: prefs.getString("BackgroundColor", "#31536A")
-                ?: "#31536A"
-        } else {
-            prefs.getString("BackgroundColor", "#31536A")
-                ?: "#31536A"
-        }
-
+        val savedColorHex = prefs.getString("BackgroundColor", "#31536A") ?: "#31536A"
         val themeColorInt = try {
             Color.parseColor(savedColorHex)
         } catch (_: Exception) {
@@ -240,15 +238,7 @@ class MenuActivity : BaseActivity() {
         super.onResume()
         val btnBack = findViewById<ImageButton>(R.id.btnBackMenu)
         val prefs = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
-        val isMulticolor = prefs.getBoolean("MulticolorEnabled", false)
-        val savedColorHex = if (isMulticolor) {
-            prefs.getString("MulticolorColorVivo", null)
-                ?: prefs.getString("BackgroundColor", "#31536A")
-                ?: "#31536A"
-        } else {
-            prefs.getString("BackgroundColor", "#31536A")
-                ?: "#31536A"
-        }
+        val savedColorHex = prefs.getString("BackgroundColor", "#31536A") ?: "#31536A"
         val themeColorInt = try {
             Color.parseColor(savedColorHex)
         } catch (_: Exception) {
@@ -310,6 +300,28 @@ class MenuActivity : BaseActivity() {
             }
         }
     }
+
+    private fun abrirAsistenciaAnyDesk() {
+        // 1. Conceder/Asegurar permiso de superposición
+        com.sybi.mosi.admin.PermisosAdmin.asegurarPermisoOverlay(this)
+
+        // 2. Iniciar botón flotante ("Volver al MOSI")
+        com.sybi.mosi.service.FloatingOverlayService.startService(this)
+
+        // 3. Abrir AnyDesk
+        val packageNameAnyDesk = "com.anydesk.anydeskandroid"
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageNameAnyDesk)
+        if (launchIntent != null) {
+            startActivity(launchIntent)
+        } else {
+            Toast.makeText(
+                this,
+                "La aplicación AnyDesk no se encuentra instalada ($packageNameAnyDesk)",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
 
 
     private fun mostrarDialogoReporteDiario() {

@@ -8,10 +8,16 @@ import android.graphics.Color
 import android.os.Bundle
 import android.view.View
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
+import androidx.lifecycle.lifecycleScope
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class SettingsActivity : BaseActivity() {
 
@@ -42,17 +48,9 @@ class SettingsActivity : BaseActivity() {
         LocalBroadcastManager.getInstance(this)
             .registerReceiver(colorReceiver, IntentFilter("ACTION_UPDATE_THEME"))
 
-        // Cargar el color guardado al inicio
+        // Cargar el color guardado al inicio (siempre el color del tema principal)
         val prefs = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
-        val isMulticolor = prefs.getBoolean("MulticolorEnabled", false)
-        val savedColorHex = if (isMulticolor) {
-            prefs.getString("MulticolorColorVivo", null)
-                ?: prefs.getString("BackgroundColor", "#31536A")
-                ?: "#31536A"
-        } else {
-            prefs.getString("BackgroundColor", "#31536A")
-                ?: "#31536A"
-        }
+        val savedColorHex = prefs.getString("BackgroundColor", "#31536A") ?: "#31536A"
         val themeColorInt = try {
             Color.parseColor(savedColorHex)
         } catch (_: Exception) {
@@ -67,6 +65,15 @@ class SettingsActivity : BaseActivity() {
         // 0.1 Botón: Reiniciar Equipo
         findViewById<View>(R.id.btnRebootDevice)?.setOnClickListener {
             reiniciarDispositivo()
+        }
+
+        // 0.15 Botón: Activar/Desactivar Navegación del Sistema
+        val prefsNav = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
+        val initialNavVisible = prefsNav.getBoolean("SystemNavigationVisible", false)
+        actualizarBotonNavegacion(initialNavVisible)
+        findViewById<View>(R.id.btnToggleNavigation)?.setOnClickListener {
+            val currentVisible = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE).getBoolean("SystemNavigationVisible", false)
+            setNavegacionSistema(!currentVisible)
         }
 
         // 0.2 Botón: Cerrar Aplicación
@@ -160,15 +167,7 @@ class SettingsActivity : BaseActivity() {
         val btnBack = findViewById<ImageButton>(R.id.btnBackSettings)
         val btnHome = findViewById<ImageButton>(R.id.btnHomeSettings)
         val prefs = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
-        val isMulticolor = prefs.getBoolean("MulticolorEnabled", false)
-        val savedColorHex = if (isMulticolor) {
-            prefs.getString("MulticolorColorVivo", null)
-                ?: prefs.getString("BackgroundColor", "#31536A")
-                ?: "#31536A"
-        } else {
-            prefs.getString("BackgroundColor", "#31536A")
-                ?: "#31536A"
-        }
+        val savedColorHex = prefs.getString("BackgroundColor", "#31536A") ?: "#31536A"
         val themeColorInt = try {
             Color.parseColor(savedColorHex)
         } catch (_: Exception) {
@@ -243,5 +242,55 @@ class SettingsActivity : BaseActivity() {
             .setPositiveButton(R.string.btn_yes) { _, _ -> finishAffinity() }
             .setNegativeButton(R.string.btn_no, null)
             .show()
+    }
+
+    private fun actualizarBotonNavegacion(visible: Boolean) {
+        val txtNav = findViewById<TextView>(R.id.txtToggleNavigation) ?: return
+        val iconNav = findViewById<ImageView>(R.id.iconToggleNavigation)
+        if (visible) {
+            txtNav.text = "Navegación: ON"
+            txtNav.setTextColor(Color.parseColor("#2E7D32"))
+            iconNav?.setColorFilter(Color.parseColor("#2E7D32"))
+        } else {
+            txtNav.text = "Navegación: OFF"
+            txtNav.setTextColor(Color.parseColor("#31536A"))
+            iconNav?.setColorFilter(Color.parseColor("#31536A"))
+        }
+    }
+
+    private fun setNavegacionSistema(visible: Boolean) {
+        val prefs = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
+        prefs.edit().putBoolean("SystemNavigationVisible", visible).apply()
+
+        val valKey = if (visible) "1" else "0"
+        val hideVal = if (visible) "0" else "1"
+
+        val cmd = "settings put system virtual_keys $valKey; " +
+                "settings put system show_virtual_keys $valKey; " +
+                "settings put system navigation_bar_show $valKey; " +
+                "settings put system system_bar_show $valKey; " +
+                "settings put system hide_navigation_bar $hideVal; " +
+                "settings put system status_bar_show $valKey; " +
+                "settings put system swipe_to_show 0; " +
+                "settings put system hidebar_swipe 0; " +
+                "settings put system hidebar_button 0; " +
+                "settings put system hide_bar_btn 0; " +
+                "settings put global policy_control null" +
+                if (visible) "; wm overscan 0,0,0,0" else ""
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching {
+                val process = Runtime.getRuntime().exec(arrayOf("su", "-c", cmd))
+                process.waitFor()
+            }
+            withContext(Dispatchers.Main) {
+                actualizarBotonNavegacion(visible)
+                LocalBroadcastManager.getInstance(this@SettingsActivity)
+                    .sendBroadcast(Intent("ACTION_UPDATE_NAVIGATION"))
+                aplicarModoNavegacion()
+                val msg = if (visible) "✅ Navegación del sistema activada y fija" else "🔒 Navegación ocultada y bloqueada"
+                Toast.makeText(this@SettingsActivity, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 }
