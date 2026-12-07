@@ -208,6 +208,28 @@ class UpdateActivity : AppCompatActivity() {
             delay(650)
             withContext(Dispatchers.Main) { showInstalling() }
 
+            // Ultima comprobacion antes de reiniciar la app. Entre que esta
+            // pantalla se abrio y el APK termino de bajar pueden pasar varios
+            // minutos en el enlace de una cabina, y esta pantalla se pone ENCIMA
+            // de lo que hubiera: si debajo quedo una medicion a medias, instalar
+            // aqui se la lleva por delante. EstadoQuiosco no cuenta las pantallas
+            // del actualizador, asi que lo que responde es que habia debajo.
+            val ocupado = EstadoQuiosco.motivoParaEsperar(this@UpdateActivity)
+            if (ocupado != null) {
+                Log.i(TAG, "Instalacion aplazada en la pantalla de actualizacion: $ocupado")
+                UpdateScheduler.dejarInstalacionPendiente(
+                    this@UpdateActivity, downloadedFile, versionTag
+                )
+                withContext(Dispatchers.Main) {
+                    tvStatus.text = "Actualización lista"
+                    tvDetail.text = "Se aplicará al terminar con el paciente."
+                    tvWarning.text = ""
+                    finish()
+                }
+                updateRunning = false
+                return@launch
+            }
+
             MosiSecureStore.guardarActualizacionPendiente(
                 this@UpdateActivity, updateId, versionTag, requestId
             )
