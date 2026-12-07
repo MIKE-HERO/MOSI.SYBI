@@ -274,21 +274,19 @@ class SettingsActivity : BaseActivity() {
                 "settings put system swipe_to_show 0; " +
                 "settings put system hidebar_swipe 0; " +
                 "settings put system hidebar_button 0; " +
-                "settings put system hide_bar_btn 0; " +
-                // ESTA es la opción del sistema que de verdad apaga los
-                // botones de Android, y hasta ahora se ponía en `null` en los
-                // DOS casos -- o sea, nunca se usaba para ocultar nada. Las
-                // claves `settings put system ...` de arriba son de fabricante
-                // y en el RK3288 varias ni existen, así que el interruptor
-                // quedaba en manos de la ROM. `policy_control` es de AOSP y
-                // está en Android 7.1: con `immersive.full=*` el sistema
-                // esconde la barra de navegación y la de estado para todas las
-                // aplicaciones, incluido el navegador de la teleconsulta.
-                "settings put global policy_control " +
-                (if (visible) "null" else "immersive.full=*") +
+                "settings put system hide_bar_btn 0" +
+                // `policy_control` -- la opción que de verdad apaga los
+                // botones -- ya NO va aquí: la escribe NavegacionSistema, que
+                // primero intenta con WRITE_SECURE_SETTINGS y solo cae a `su`
+                // si no lo tiene. Todo este comando depende de root, y en una
+                // cabina sin root no llegaba nada al sistema.
                 if (visible) "; wm overscan 0,0,0,0" else ""
 
         lifecycleScope.launch(Dispatchers.IO) {
+            // La opción de AOSP primero, que es la que funciona sin root.
+            val via = NavegacionSistema.aplicar(this@SettingsActivity, visible)
+            // Las claves de fabricante después, como refuerzo donde la ROM
+            // las respeta. Si no hay root esto no hace nada, y da igual.
             runCatching {
                 val process = Runtime.getRuntime().exec(arrayOf("su", "-c", cmd))
                 process.waitFor()
@@ -298,8 +296,13 @@ class SettingsActivity : BaseActivity() {
                 LocalBroadcastManager.getInstance(this@SettingsActivity)
                     .sendBroadcast(Intent("ACTION_UPDATE_NAVIGATION"))
                 aplicarModoNavegacion()
-                val msg = if (visible) "✅ Navegación del sistema activada y fija" else "🔒 Navegación ocultada y bloqueada"
-                Toast.makeText(this@SettingsActivity, msg, Toast.LENGTH_SHORT).show()
+                val msg = when {
+                    via == NavegacionSistema.Via.NINGUNA && !visible ->
+                        "⚠ Botones ocultos solo dentro de MOSI: falta el permiso del sistema"
+                    visible -> "✅ Navegación del sistema activada y fija"
+                    else -> "🔒 Navegación ocultada y bloqueada"
+                }
+                Toast.makeText(this@SettingsActivity, msg, Toast.LENGTH_LONG).show()
             }
         }
     }

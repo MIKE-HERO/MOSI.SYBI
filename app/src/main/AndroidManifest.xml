@@ -8,6 +8,13 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Autoactualizacion sin confirmacion cuando Android y la propiedad del paquete lo permiten. -->
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- Permite apagar los botones de navegacion de Android (global policy_control)
+         sin depender de root. Es un permiso de firma: Android NO lo concede al
+         instalar. Lo concede una sola vez el instalador de cabina con
+         `adb shell pm grant`, y queda hasta que se desinstale la app.
+         Si no esta concedido, la app cae a `su`; ver NavegacionSistema. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REBOOT" tools:ignore="ProtectedPermissions" />
 
