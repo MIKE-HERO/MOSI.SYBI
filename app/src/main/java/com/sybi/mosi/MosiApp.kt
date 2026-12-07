@@ -54,6 +54,10 @@ class MosiApp : Application() {
         MedicionesSyncWorker.schedule(this, 20L)
         MosiStartupReporter.reportInstalledUpdate(this)
 
+        // Autorizar la tarea bloqueada, que es lo que deja INICIO y RECIENTES
+        // inactivos de verdad. Sin esto solo se pueden ocultar.
+        ModoQuiosco.preparar(this)
+
         // Dejar la opcion de Android que oculta los botones de navegacion como
         // la dejo el interruptor de Ajustes. Solo abre un shell si no coincide.
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
