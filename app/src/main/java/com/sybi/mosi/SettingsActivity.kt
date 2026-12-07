@@ -275,7 +275,17 @@ class SettingsActivity : BaseActivity() {
                 "settings put system hidebar_swipe 0; " +
                 "settings put system hidebar_button 0; " +
                 "settings put system hide_bar_btn 0; " +
-                "settings put global policy_control null" +
+                // ESTA es la opción del sistema que de verdad apaga los
+                // botones de Android, y hasta ahora se ponía en `null` en los
+                // DOS casos -- o sea, nunca se usaba para ocultar nada. Las
+                // claves `settings put system ...` de arriba son de fabricante
+                // y en el RK3288 varias ni existen, así que el interruptor
+                // quedaba en manos de la ROM. `policy_control` es de AOSP y
+                // está en Android 7.1: con `immersive.full=*` el sistema
+                // esconde la barra de navegación y la de estado para todas las
+                // aplicaciones, incluido el navegador de la teleconsulta.
+                "settings put global policy_control " +
+                (if (visible) "null" else "immersive.full=*") +
                 if (visible) "; wm overscan 0,0,0,0" else ""
 
         lifecycleScope.launch(Dispatchers.IO) {
