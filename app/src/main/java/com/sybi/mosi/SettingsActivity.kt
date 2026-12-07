@@ -290,6 +290,9 @@ class SettingsActivity : BaseActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             // La opción de AOSP primero, que es la que funciona sin root.
             val via = NavegacionSistema.aplicar(this@SettingsActivity, visible)
+            // Botones virtuales: va emparejado con el interruptor. Sin root
+            // tambien, si el instalador habilito WRITE_SETTINGS.
+            NavegacionSistema.aplicarClavesDeFabricante(this@SettingsActivity, visible)
             // Las claves de fabricante después, como refuerzo donde la ROM
             // las respeta. Si no hay root esto no hace nada, y da igual.
             runCatching {
