@@ -41,9 +41,23 @@ object ModoQuiosco {
 
     private const val TAG = "ModoQuiosco"
 
+    /**
+     * Aplicaciones externas que MOSI abre durante una sesión y que, por tanto,
+     * tienen que poder correr con el quiosco bloqueado.
+     *
+     * - El ECG (`com.ecgmac.ecgtab`), que ECGHelper lanza con
+     *   startActivityForResult. Sin autorizarlo, el electro NO se podría tomar.
+     * - AnyDesk, el soporte remoto que se abre desde el menú técnico.
+     */
+    private val APPS_EXTERNAS = listOf(
+        "com.ecgmac.ecgtab",
+        "com.anydesk.anydeskandroid"
+    )
+
     /** MOSI y todo lo que la app puede llegar a abrir dentro del quiosco. */
     private fun paquetesPermitidos(context: Context): Array<String> =
         (listOf(context.packageName) +
+            APPS_EXTERNAS +
             CustomTabsHelper.FIREFOX_PACKAGES +
             CustomTabsHelper.CHROME_PACKAGES)
             .distinct()
