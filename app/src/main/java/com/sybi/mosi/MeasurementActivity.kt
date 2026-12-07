@@ -38,6 +38,9 @@ class MeasurementActivity : BaseActivity(), MeasurementController.Callbacks {
         private const val TAG = "MeasurementActivity"
         private const val ERROR_COLOR = "#F44336"
         private const val KEY_CURRENT_MEASUREMENT_TYPE = "current_measurement_type"
+
+        /** Identidad de la paciente a la que pertenecen los resultados guardados. */
+        private const val KEY_SESION_PACIENTE = "sesion_paciente"
         private const val KEY_ECG_ESPERANDO_RESULTADO = "ecg_esperando_resultado"
         private const val KEY_ECG_MEASUREMENT_START_TIME = "ecg_measurement_start_time"
 
@@ -199,11 +202,8 @@ class MeasurementActivity : BaseActivity(), MeasurementController.Callbacks {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
         setContentView(R.layout.activity_measurement)
 
-        if (savedInstanceState == null) {
-            getSharedPreferences("ResultsPrefs", Context.MODE_PRIVATE).edit().clear().apply()
-        }
-
         readPatientIntent()
+        limpiarResultadosSiEsOtraPaciente()
         bindViews()
         setupManagers()
         setupReceivers()
@@ -215,6 +215,59 @@ class MeasurementActivity : BaseActivity(), MeasurementController.Callbacks {
         controller.postDelayed({
             deviceManager.query()
         }, 300)
+    }
+
+    /**
+     * Borra los resultados ya tomados SOLO si esta pantalla se abre para otra
+     * paciente.
+     *
+     * Antes la condición era `savedInstanceState == null`, o sea "la Activity se
+     * creó de cero". Eso no significa paciente nueva: la app externa del ECG
+     * (com.ecgmac.ecgtab) deja a MOSI en segundo plano, y en un equipo de 2 GB
+     * Android mata el proceso mientras tanto. Si al volver la Activity se crea
+     * sin estado guardado -- que es lo que pasa cuando se relanza con un Intent
+     * nuevo en vez de restaurarse -- se limpiaba todo, y la paciente perdía
+     * altura, peso, presión, temperatura y oxígeno justo al marcar el electro.
+     * Reporte de cabina del 2026-12-07.
+     *
+     * El fin de sesión legítimo ya lo cubre ResultsActivity.clearResults(), que
+     * vacía estas mismas preferencias.
+     *
+     * Sin identidad -- modo invitado sin teléfono ni id -- se conserva el
+     * comportamiento anterior y se limpia: dos invitadas distintas se verían
+     * igual, y mezclar los datos de dos personas es peor que perderlos.
+     */
+    private fun limpiarResultadosSiEsOtraPaciente() {
+        val prefs = getSharedPreferences("ResultsPrefs", Context.MODE_PRIVATE)
+
+        // La identidad se lee del Intent, no de los campos: readPatientIntent()
+        // lanza un hilo que puede reescribirlos con lo que encuentre en la base,
+        // y entonces la misma paciente tendría una identidad distinta según
+        // cuándo acabe esa consulta. Los extras del Intent no cambian.
+        val idLocal = intent.getLongExtra("id_local", 0L)
+        val idWeb = intent.getIntExtra("id_usuario_web", 0)
+        val telefono = intent.getStringExtra("telefono").orEmpty()
+
+        val sesion = when {
+            idLocal > 0L -> "local:$idLocal"
+            idWeb > 0 -> "web:$idWeb"
+            telefono.isNotBlank() -> "tel:$telefono"
+            else -> null
+        }
+
+        if (sesion == null) {
+            Log.i(TAG, "Sin identidad de paciente: se limpian los resultados previos")
+            prefs.edit().clear().apply()
+            return
+        }
+
+        if (prefs.getString(KEY_SESION_PACIENTE, null) == sesion) {
+            Log.i(TAG, "Misma paciente: se conservan los resultados ya tomados")
+            return
+        }
+
+        Log.i(TAG, "Paciente distinta: se limpian los resultados previos")
+        prefs.edit().clear().putString(KEY_SESION_PACIENTE, sesion).apply()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

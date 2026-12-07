@@ -98,6 +98,86 @@ object NavegacionSistema {
     }
 
     /**
+     * Claves de fabricante que muestran u ocultan los botones virtuales.
+     *
+     * Van emparejadas con el interruptor: 1 = botones a la vista, 0 = fuera.
+     * `hide_navigation_bar` es la única al revés, de ahí que se liste aparte.
+     *
+     * No son de AOSP. En el emulador no existe ninguna; en el RK3288 de cabina
+     * existen algunas. Escribir una clave que la ROM no usa no rompe nada: se
+     * queda ahí sin que nadie la lea.
+     */
+    private val CLAVES_FABRICANTE = listOf(
+        "virtual_keys",
+        "show_virtual_keys",
+        "navigation_bar_show",
+        "system_bar_show",
+        "status_bar_show"
+    )
+
+    private val CLAVES_FABRICANTE_INVERTIDAS = listOf("hide_navigation_bar")
+
+    /**
+     * Empareja las claves de fabricante con el interruptor.
+     *
+     * Android NO deja que una app de terceros escriba claves de Settings.System
+     * que no sean parte del catálogo público, por mucho WRITE_SETTINGS que se le
+     * conceda; el proveedor responde "You cannot keep your settings in the secure
+     * settings". Comprobado en el emulador: la misma clave que la app no puede
+     * escribir, el shell la escribe sin problema. Así que estas claves son
+     * territorio de root, y aquí se usa `su`.
+     *
+     * Leerlas sí es libre, y eso evita abrir un shell cuando ya están bien: en una
+     * ROM donde no existan -- el caso del emulador y de AOSP en general -- no se
+     * hace nada en absoluto.
+     *
+     * @return true si hizo falta tocarlas y se pudo.
+     */
+    fun aplicarClavesDeFabricante(context: Context, navegacionVisible: Boolean): Boolean {
+        val encendido = if (navegacionVisible) "1" else "0"
+        val apagado = if (navegacionVisible) "0" else "1"
+
+        val pendientes = mutableListOf<Pair<String, String>>()
+        CLAVES_FABRICANTE.forEach { clave ->
+            if (existeYDifiere(context, clave, encendido)) pendientes += clave to encendido
+        }
+        CLAVES_FABRICANTE_INVERTIDAS.forEach { clave ->
+            if (existeYDifiere(context, clave, apagado)) pendientes += clave to apagado
+        }
+
+        if (pendientes.isEmpty()) {
+            Log.d(TAG, "Botones virtuales: nada que emparejar (la ROM no usa esas claves o ya están bien)")
+            return false
+        }
+
+        val comando = pendientes.joinToString("; ") { (clave, valor) -> "settings put system $clave $valor" }
+        val hecho = runCatching {
+            Runtime.getRuntime().exec(arrayOf("su", "-c", comando)).waitFor() == 0
+        }.getOrElse {
+            Log.w(TAG, "Botones virtuales: no se pudo usar su (${it.message})")
+            false
+        }
+
+        Log.i(
+            TAG,
+            if (hecho) "Botones virtuales emparejados con el interruptor: ${pendientes.joinToString { it.first }}"
+            else "Botones virtuales SIN emparejar (hace falta root): ${pendientes.joinToString { it.first }}"
+        )
+        return hecho
+    }
+
+    /**
+     * true solo si la ROM usa esa clave y su valor no es el que toca. Una clave
+     * que no existe se deja en paz: inventarla no enciende ninguna función.
+     */
+    private fun existeYDifiere(context: Context, clave: String, esperado: String): Boolean {
+        val actual = runCatching {
+            Settings.System.getString(context.contentResolver, clave)
+        }.getOrNull()
+        return actual != null && actual != esperado
+    }
+
+    /**
      * Vuelve a aplicar la opción del sistema si se salió de sincronía.
      *
      * El valor vive en Settings.Global y sobrevive a los reinicios por su
@@ -108,10 +188,17 @@ object NavegacionSistema {
     fun reconciliar(context: Context) {
         val visible = context.getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
             .getBoolean(BaseActivity.PREF_NAVEGACION_VISIBLE, false)
+        // Los botones virtuales de la ROM se emparejan SIEMPRE, no solo cuando
+        // policy_control se desincroniza: son dos ajustes independientes y
+        // cualquiera de los dos puede haber quedado mal por separado. Tenerlo
+        // dentro de la rama de correccion era un error: con policy_control ya
+        // en su sitio, estas claves no se escribian nunca.
+        aplicarClavesDeFabricante(context, visible)
+
         val esperado = valorEsperado(visible)
         val actual = valorActual(context)
         if (actual == esperado) {
-            Log.d(TAG, "policy_control ya está en '$esperado'; no se toca nada")
+            Log.i(TAG, "policy_control ya está en '$esperado'; no se toca nada")
             return
         }
         Log.i(TAG, "policy_control está en '$actual' y debería estar en '$esperado'; se corrige")
