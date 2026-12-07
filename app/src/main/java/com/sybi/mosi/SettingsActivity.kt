@@ -21,6 +21,11 @@ import kotlinx.coroutines.withContext
 
 class SettingsActivity : BaseActivity() {
 
+    // Un técnico que entra aquí tiene que poder salir aunque el quiosco esté
+    // bloqueado: si Ajustes también se tragara ATRÁS, la única salida sería
+    // volver a encender la navegación desde esta misma pantalla.
+    override fun permiteBotonAtras(): Boolean = true
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Ocultar SOLO la barra de estado (Hora, batería, señal)

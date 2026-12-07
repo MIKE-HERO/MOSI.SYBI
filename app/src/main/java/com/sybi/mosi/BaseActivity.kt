@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.Window
@@ -75,6 +76,33 @@ open class BaseActivity : AppCompatActivity() {
         aplicarModoNavegacion()
     }
 
+    /**
+     * Una pantalla puede devolver true para conservar el botón ATRÁS aunque
+     * el quiosco esté bloqueado. Lo usa Ajustes: si ahí también se tragara la
+     * tecla, un técnico podría quedarse sin salida.
+     */
+    protected open fun permiteBotonAtras(): Boolean = false
+
+    /**
+     * ATRÁS queda inactivo mientras el interruptor "Navegación" esté apagado.
+     *
+     * Lock Task desactiva INICIO y RECIENTES, pero no ATRÁS: Android lo deja
+     * vivo porque navegar hacia atrás no saca al usuario de la tarea
+     * bloqueada. Para que los tres se comporten igual -- "como si no
+     * existieran" -- la tecla se traga aquí.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BACK && !permiteBotonAtras()) {
+            val visible = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
+                .getBoolean(PREF_NAVEGACION_VISIBLE, false)
+            if (!visible) {
+                android.util.Log.d("ModoQuiosco", "ATRÁS ignorado en ${javaClass.simpleName}: quiosco bloqueado")
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onPause() {
         super.onPause()
         keyboardHelper.detach()
@@ -124,6 +152,9 @@ open class BaseActivity : AppCompatActivity() {
     protected fun aplicarModoNavegacion() {
         val visible = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
             .getBoolean(PREF_NAVEGACION_VISIBLE, false)
+        // Esconder no es desactivar: los flags de abajo quitan los botones de
+        // la vista, y ModoQuiosco es lo que de verdad los deja inertes.
+        ModoQuiosco.aplicar(this, visible)
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = if (visible) {
             View.SYSTEM_UI_FLAG_VISIBLE
