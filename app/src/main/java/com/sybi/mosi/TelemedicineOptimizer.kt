@@ -2,6 +2,7 @@ package com.sybi.mosi
 
 import android.util.Log
 import java.io.DataOutputStream
+import java.util.concurrent.Executors
 
 /**
  * Optimizador de recursos del sistema mediante privilegios root (su) para quioscos médicos (Rockchip RK3288, Android 7.1.2).
@@ -59,7 +60,26 @@ object TelemedicineOptimizer {
         ejecutarComandosRoot(commands)
     }
 
+    /**
+     * Un solo hilo para todos los comandos root, y NUNCA el principal.
+     *
+     * Estas llamadas abren un shell `su` y se quedan en `waitFor()`. Hacerlo desde el hilo de la
+     * interfaz congela la pantalla todo lo que tarde el demonio de root en responder, que en un
+     * RK3288 no es inmediato; al terminar la consulta se hacia ademas dos veces seguidas (una en
+     * irAInicio y otra en onDestroy), justo en el instante de volver a la pantalla de inicio.
+     *
+     * Un unico hilo las serializa, asi que dos restauraciones seguidas no abren dos shells a la
+     * vez y el orden entre optimizar y restaurar se mantiene.
+     */
+    private val ejecutor = Executors.newSingleThreadExecutor { tarea ->
+        Thread(tarea, "TelemedicineOptimizer").apply { isDaemon = true }
+    }
+
     private fun ejecutarComandosRoot(commands: List<String>) {
+        ejecutor.execute { ejecutarComandosRootBloqueante(commands) }
+    }
+
+    private fun ejecutarComandosRootBloqueante(commands: List<String>) {
         try {
             val process = Runtime.getRuntime().exec("su")
             val outputStream = DataOutputStream(process.outputStream)

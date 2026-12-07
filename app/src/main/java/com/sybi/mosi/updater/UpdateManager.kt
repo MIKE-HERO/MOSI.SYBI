@@ -346,6 +346,14 @@ class UpdateManager(private val context: Context) {
                 if (!latestRelease.mandatory) {
                     Log.i(TAG, "Version MOSI $latestTag disponible pero NO obligatoria: se pregunta al operador.")
                     onStatusUpdate?.invoke("Actualización $latestTag disponible (no obligatoria).")
+                    // El aviso tapa la pantalla, asi que tampoco se planta encima de un paciente:
+                    // si el quiosco esta ocupado se calla y vuelve a preguntar en la ventana de
+                    // las 14:00 o las 16:00.
+                    val ocupado = EstadoQuiosco.motivoParaEsperar(context)
+                    if (ocupado != null) {
+                        Log.i(TAG, "Aviso de $latestTag aplazado: $ocupado")
+                        return@withContext false
+                    }
                     // Aviso de tres opciones. UpdateScheduler se calla solo si el operador ya
                     // pospuso o programo ESTA version, para no insistir en cada arranque.
                     UpdateScheduler.avisarSiProcede(context, latestRelease)
@@ -362,6 +370,19 @@ class UpdateManager(private val context: Context) {
                 }
 
                 if (apkFile != null && apkFile.exists()) {
+                    // Entre que empieza la descarga y termina pueden pasar varios minutos en un
+                    // enlace de cabina. Para cuando el APK esta listo el paciente ya puede estar
+                    // en la toma de signos, que es exactamente el fallo reportado: la pantalla de
+                    // actualizacion encima de una medicion a medias. Si el quiosco esta ocupado,
+                    // el APK ya descargado y verificado queda en espera y lo instala la pantalla
+                    // inicial en cuanto el paciente termina.
+                    val ocupado = EstadoQuiosco.motivoParaEsperar(context)
+                    if (ocupado != null) {
+                        Log.i(TAG, "No se instala $latestTag ahora mismo: $ocupado")
+                        onStatusUpdate?.invoke("Actualización $latestTag lista; se aplicará al terminar.")
+                        UpdateScheduler.dejarInstalacionPendiente(context, apkFile, latestTag)
+                        return@withContext false
+                    }
                     Log.i(TAG, "✅ APK descargado correctamente. Aplicando instalación silenciosa...")
                     onStatusUpdate?.invoke("Instalando versión $latestTag...")
                     return@withContext installApkAuto(apkFile, forceReinstall = false)
