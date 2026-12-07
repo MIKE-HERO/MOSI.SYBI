@@ -54,6 +54,12 @@ class MosiApp : Application() {
         MedicionesSyncWorker.schedule(this, 20L)
         MosiStartupReporter.reportInstalledUpdate(this)
 
+        // Dejar la opcion de Android que oculta los botones de navegacion como
+        // la dejo el interruptor de Ajustes. Solo abre un shell si no coincide.
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            NavegacionSistema.reconciliar(this@MosiApp)
+        }
+
         // Saber en que pantalla esta el quiosco. Lo consulta el actualizador antes de instalar
         // nada: una instalacion reinicia la app, y hacerlo con un paciente en la toma de signos
         // o en teleconsulta le corta la sesion a mitad.

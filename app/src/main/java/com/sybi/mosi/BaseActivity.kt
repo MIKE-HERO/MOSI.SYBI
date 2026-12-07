@@ -46,6 +46,9 @@ open class BaseActivity : AppCompatActivity() {
         private const val MULTICOLOR_TRANSITION_MS = 3000L  // duración de la transición suave
         private const val PREF_MULTICOLOR_INDEX = "MulticolorCurrentIndex"
         private const val PREF_MULTICOLOR_VIVO = "MulticolorColorVivo"
+
+        /** Interruptor "Navegación" de Ajustes. false = botones de Android ocultos. */
+        const val PREF_NAVEGACION_VISIBLE = "SystemNavigationVisible"
     }
 
     override fun attachBaseContext(newBase: Context) {
@@ -103,9 +106,35 @@ open class BaseActivity : AppCompatActivity() {
         navigationReceiver = null
     }
 
+    /**
+     * Aplica el interruptor "Navegación" de Ajustes a ESTA pantalla.
+     *
+     * Antes esto ponía SYSTEM_UI_FLAG_VISIBLE siempre, sin leer la
+     * preferencia: el interruptor dependía por completo de que la ROM
+     * respetara las claves `settings put system ...` que manda
+     * SettingsActivity, y en el RK3288 varias de esas claves no existen. El
+     * resultado era un botón que se pintaba en "OFF" y dejaba los tres
+     * botones de Android a la vista.
+     *
+     * Con IMMERSIVE_STICKY los botones desaparecen sin root. Un deslizamiento
+     * desde el borde los asoma unos segundos y se vuelven a ir solos; para
+     * que no asomen siquiera hace falta la opción del sistema
+     * (`policy_control`), que es lo que aplica SettingsActivity.
+     */
     protected fun aplicarModoNavegacion() {
+        val visible = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
+            .getBoolean(PREF_NAVEGACION_VISIBLE, false)
         @Suppress("DEPRECATION")
-        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+        window.decorView.systemUiVisibility = if (visible) {
+            View.SYSTEM_UI_FLAG_VISIBLE
+        } else {
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
