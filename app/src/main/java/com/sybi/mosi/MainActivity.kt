@@ -78,6 +78,13 @@ class MainActivity : BaseActivity() {
     // Control para evitar abrir LoginActivity múltiples veces por la misma pisada de báscula
     @Volatile private var isLaunchingLogin = false
 
+    /** Margen entre volver al inicio y aplicar una actualizacion que quedo en espera. */
+    private val ESPERA_ACTUALIZACION_PENDIENTE_MS = 3000L
+    private val actualizacionHandler = Handler(Looper.getMainLooper())
+    private val actualizacionRunnable = Runnable {
+        com.sybi.mosi.updater.UpdateScheduler.instalarPendienteSiProcede(this)
+    }
+
     // Temporizador para envío de latidos periódicos en MainActivity (cada 2 minutos)
     private val heartbeatHandler = Handler(Looper.getMainLooper())
     private val heartbeatRunnable = object : Runnable {
@@ -663,6 +670,22 @@ class MainActivity : BaseActivity() {
 
         isLaunchingLogin = false
         startHeartbeatLoop()
+        comprobarActualizacionPendiente()
+    }
+
+    /**
+     * El quiosco vuelve a estar libre: si una actualizacion se quedo esperando porque habia un
+     * paciente midiendose o en teleconsulta, se aplica ahora.
+     *
+     * El retraso cumple dos funciones: dar tiempo a que EstadoQuiosco registre esta pantalla
+     * (su callback corre DESPUES de onResume, asi que comprobar aqui mismo daria "ocupado"), y
+     * no reiniciar la app en el mismo instante en que alguien acaba de volver al inicio y
+     * todavia podria estar tocando la pantalla.
+     */
+    private fun comprobarActualizacionPendiente() {
+        if (!com.sybi.mosi.updater.UpdateScheduler.hayInstalacionPendiente(this)) return
+        actualizacionHandler.removeCallbacks(actualizacionRunnable)
+        actualizacionHandler.postDelayed(actualizacionRunnable, ESPERA_ACTUALIZACION_PENDIENTE_MS)
     }
 
     /**
@@ -703,6 +726,7 @@ class MainActivity : BaseActivity() {
 
     override fun onPause() {
         super.onPause()
+        actualizacionHandler.removeCallbacks(actualizacionRunnable)
         stopHeartbeatLoop()
         shineOverlay.stopSweeping()
         stopBreathingEffect()
