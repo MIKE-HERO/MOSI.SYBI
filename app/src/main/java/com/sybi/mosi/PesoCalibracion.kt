@@ -99,8 +99,12 @@ object PesoCalibracion {
      * arrastrar el factor de la anterior mezclaría dos calibraciones distintas.
      * Devuelve false si el valor está fuera de rango (no se guarda nada).
      */
+    /** Si un cero medido es plausible. Se comprueba al medirlo, mucho antes de guardarlo. */
+    fun ceroValido(ceroKg: Double): Boolean =
+        ceroKg.isFinite() && ceroKg >= CERO_MIN && ceroKg <= CERO_MAX
+
     fun guardarCero(context: Context, ceroKg: Double): Boolean {
-        if (!ceroKg.isFinite() || ceroKg < CERO_MIN || ceroKg > CERO_MAX) {
+        if (!ceroValido(ceroKg)) {
             Log.w(TAG, "Cero fuera de rango, no se guarda: $ceroKg kg")
             return false
         }

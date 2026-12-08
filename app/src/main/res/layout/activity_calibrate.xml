@@ -60,11 +60,16 @@
             android:background="#0F3E82" />
     </FrameLayout>
 
-    <!-- CONTENIDO -->
-    <LinearLayout
+    <!-- CONTENIDO (en ScrollView: el panel de peso no cabe entero en la pantalla de la cabina) -->
+    <ScrollView
         android:layout_width="0dp"
         android:layout_height="match_parent"
         android:layout_weight="1"
+        android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
         android:orientation="vertical"
         android:padding="24dp">
 
@@ -232,16 +237,45 @@
                 android:lineSpacingExtra="4dp"
                 android:layout_marginBottom="16dp" />
 
-            <TextView
-                android:id="@+id/tvPesoLectura"
+            <!-- La lectura grande ES el valor editable durante el ajuste -->
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:orientation="horizontal"
                 android:gravity="center"
-                android:text="— kg"
-                android:textSize="40sp"
-                android:textStyle="bold"
-                android:textColor="#333333"
-                android:layout_marginBottom="4dp" />
+                android:layout_marginBottom="4dp">
+
+                <Button
+                    android:id="@+id/btnPesoMenos"
+                    android:layout_width="84dp"
+                    android:layout_height="72dp"
+                    android:text="−"
+                    android:textSize="30sp"
+                    android:textColor="#FFFFFF"
+                    android:backgroundTint="#0F3E82"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/tvPesoLectura"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:text="— kg"
+                    android:textSize="44sp"
+                    android:textStyle="bold"
+                    android:textColor="#333333" />
+
+                <Button
+                    android:id="@+id/btnPesoMas"
+                    android:layout_width="84dp"
+                    android:layout_height="72dp"
+                    android:text="+"
+                    android:textSize="30sp"
+                    android:textColor="#FFFFFF"
+                    android:backgroundTint="#0F3E82"
+                    android:visibility="gone" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/tvPesoLecturaPie"
@@ -250,71 +284,16 @@
                 android:gravity="center"
                 android:textSize="12sp"
                 android:textColor="#888888"
-                android:layout_marginBottom="20dp" />
+                android:layout_marginBottom="4dp" />
 
-            <!-- Ajuste: corrección directa sobre lo capturado -->
-            <LinearLayout
-                android:id="@+id/llAjustePeso"
+            <TextView
+                android:id="@+id/tvPesoResultado"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:layout_marginBottom="20dp"
-                android:visibility="gone">
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="¿Cuánto hay que corregirle? (kg)"
-                    android:textSize="14sp"
-                    android:textStyle="bold"
-                    android:textColor="#333333"
-                    android:layout_marginBottom="12dp" />
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:gravity="center">
-
-                    <Button
-                        android:id="@+id/btnPesoMenos"
-                        android:layout_width="76dp"
-                        android:layout_height="64dp"
-                        android:text="−"
-                        android:textSize="28sp"
-                        android:textColor="#FFFFFF"
-                        android:backgroundTint="#0F3E82" />
-
-                    <TextView
-                        android:id="@+id/tvPesoCorreccion"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:gravity="center"
-                        android:text="+0.0"
-                        android:textSize="30sp"
-                        android:textStyle="bold"
-                        android:textColor="#0F3E82" />
-
-                    <Button
-                        android:id="@+id/btnPesoMas"
-                        android:layout_width="76dp"
-                        android:layout_height="64dp"
-                        android:text="+"
-                        android:textSize="28sp"
-                        android:textColor="#FFFFFF"
-                        android:backgroundTint="#0F3E82" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/tvPesoResultado"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center"
-                    android:textSize="15sp"
-                    android:textColor="#333333"
-                    android:layout_marginTop="12dp" />
-            </LinearLayout>
+                android:gravity="center"
+                android:textSize="14sp"
+                android:textColor="#333333"
+                android:layout_marginBottom="20dp" />
 
             <Button
                 android:id="@+id/btnPesoPrincipal"
@@ -327,4 +306,5 @@
                 android:backgroundTint="#0F3E82" />
         </LinearLayout>
     </LinearLayout>
+    </ScrollView>
 </LinearLayout>

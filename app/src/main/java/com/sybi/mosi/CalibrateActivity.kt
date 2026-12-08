@@ -71,9 +71,9 @@ class CalibrateActivity : BaseActivity() {
         /** Diferencia por debajo de la cual se da por bueno que la placa obedeció la pendiente. */
         private const val TOLERANCIA_KG = 0.2
 
-        /** Paso del ajuste ±, en décimas de kilo. */
+        /** Paso del ajuste ±, en décimas de kilo, y rango del peso editable (0 a 300 kg). */
         private const val PASO_DECIMAS = 1
-        private const val MAX_DECIMAS = 500
+        private const val MAX_PESO_DECIMAS = 3000
     }
 
     private enum class Paso { INICIO, CERO, CERO_LISTO, CAPTURA, AJUSTE, FINALIZANDO, HECHO }
@@ -109,10 +109,8 @@ class CalibrateActivity : BaseActivity() {
     private lateinit var tvPesoPasoTexto: TextView
     private lateinit var tvPesoLectura: TextView
     private lateinit var tvPesoLecturaPie: TextView
-    private lateinit var llAjustePeso: LinearLayout
     private lateinit var btnPesoMenos: Button
     private lateinit var btnPesoMas: Button
-    private lateinit var tvPesoCorreccion: TextView
     private lateinit var tvPesoResultado: TextView
     private lateinit var btnPesoPrincipal: Button
 
@@ -128,12 +126,25 @@ class CalibrateActivity : BaseActivity() {
     private val muestrasCrudas = mutableListOf<Double>()
     private var capturando = false
     private var alTerminarCaptura: ((Double?) -> Unit)? = null
+    /**
+     * Cero medido en el paso 1, TODAVÍA sin guardar. Nada se persiste hasta 'Finalizar': si el
+     * técnico se arrepiente a mitad, o sale de la pantalla, la cabina se queda exactamente
+     * como estaba. Null = no hay calibración en curso y vale el que ya estuviera guardado.
+     */
+    private var ceroPendiente: Double? = null
     private var pesoCapturado = 0.0
-    private var correccionDecimas = 0
+    /** Peso que el técnico está editando, en décimas de kilo. */
+    private var pesoEditadoDecimas = 0
+    /**
+     * Mientras es false se ignora todo lo que mande la báscula. Al capturar se deja de
+     * escuchar a propósito: si no, la placa sigue emitiendo y el número que el técnico está
+     * editando se repinta solo cada pocas décimas, que es lo que hacía imposible editarlo.
+     */
+    private var escuchando = true
     private var ackEsperado: String? = null
     private var alLlegarAck: ((Boolean) -> Unit)? = null
 
-    private val correccion: Double get() = correccionDecimas / 10.0
+    private val pesoEditado: Double get() = pesoEditadoDecimas / 10.0
 
     // ============================================================
     // RECEIVERS
@@ -190,6 +201,7 @@ class CalibrateActivity : BaseActivity() {
             val crudo = intent.getDoubleExtra("weight_raw", Double.NaN)
             if (crudo.isNaN()) return
             runOnUiThread {
+                if (!escuchando) return@runOnUiThread
                 if (capturando) muestrasCrudas.add(crudo)
                 pintarLecturaEnVivo(crudo)
             }
@@ -232,10 +244,8 @@ class CalibrateActivity : BaseActivity() {
         tvPesoPasoTexto = findViewById(R.id.tvPesoPasoTexto)
         tvPesoLectura = findViewById(R.id.tvPesoLectura)
         tvPesoLecturaPie = findViewById(R.id.tvPesoLecturaPie)
-        llAjustePeso = findViewById(R.id.llAjustePeso)
         btnPesoMenos = findViewById(R.id.btnPesoMenos)
         btnPesoMas = findViewById(R.id.btnPesoMas)
-        tvPesoCorreccion = findViewById(R.id.tvPesoCorreccion)
         tvPesoResultado = findViewById(R.id.tvPesoResultado)
         btnPesoPrincipal = findViewById(R.id.btnPesoPrincipal)
 
@@ -342,6 +352,19 @@ class CalibrateActivity : BaseActivity() {
             if (PesoCalibracion.hayCorreccion(this)) View.VISIBLE else View.GONE
     }
 
+    /** El cero que manda ahora mismo: el de esta calibración si la hay, si no el guardado. */
+    private fun ceroVigente(): Double = ceroPendiente ?: PesoCalibracion.cero(this)
+
+    /**
+     * Cómo se corrige una lectura según el punto del flujo: crudo mientras no hay un cero
+     * fiable, con el cero pendiente durante la calibración, y con lo ya guardado al terminar.
+     */
+    private fun corregirSegunEstado(crudo: Double): Double = when (paso) {
+        Paso.INICIO, Paso.CERO -> crudo
+        Paso.HECHO -> PesoCalibracion.aplicar(this, crudo)
+        else -> PesoCalibracion.corregir(crudo, ceroVigente(), 1.0)
+    }
+
     private fun ocupadoEnPeso(): Boolean =
         paso == Paso.CERO || paso == Paso.CAPTURA || paso == Paso.FINALIZANDO
 
@@ -395,8 +418,9 @@ class CalibrateActivity : BaseActivity() {
     /** PASO 1 — cero por hardware y, lo que quede sin corregir, cero de software. */
     private fun ponerACero() {
         paso = Paso.CERO
-        correccionDecimas = 0
-        llAjustePeso.visibility = View.GONE
+        pesoEditadoDecimas = 0
+        escuchando = true
+        mostrarBotonesAjuste(false)
         pintarPasoPeso()
 
         Log.d(TAG, "📤 Cero: comando de peso con valor 0, plataforma vacía")
@@ -408,21 +432,22 @@ class CalibrateActivity : BaseActivity() {
                     fallar("No llegó ninguna lectura de la báscula. Revisa el cable y el puerto serie.")
                     return@capturar
                 }
-                if (!PesoCalibracion.guardarCero(this, mediana)) {
+                if (!PesoCalibracion.ceroValido(mediana)) {
                     fallar(
                         "La báscula marcó ${fmt(mediana)} kg con la plataforma vacía: está fuera de " +
                             "lo razonable. Revisa que nada roce la plataforma antes de calibrar."
                     )
                     return@capturar
                 }
+                ceroPendiente = mediana
                 paso = Paso.CERO_LISTO
-                refrescarEstadoGuardado()
                 pintarPasoPeso(
-                    if (abs(mediana) < 0.1)
-                        "La báscula aceptó el cero: marcaba ${fmt(mediana)} kg vacía."
+                    (if (abs(mediana) < 0.1)
+                        "La báscula aceptó el cero: marcaba ${fmt(mediana)} kg vacía. "
                     else
-                        "La báscula seguía marcando ${fmt(mediana)} kg vacía. La app lo descuenta a " +
-                            "partir de ahora. Si solo querías poner a cero, ya está guardado."
+                        "La báscula seguía marcando ${fmt(mediana)} kg vacía, así que lo descuenta " +
+                            "la app. ") +
+                        "Nada se ha guardado todavía: se guarda al finalizar."
                 )
             }
         }
@@ -438,10 +463,13 @@ class CalibrateActivity : BaseActivity() {
                 fallar("No llegó ninguna lectura de la báscula.")
                 return@capturar
             }
-            pesoCapturado = PesoCalibracion.aplicar(this, mediana)
-            correccionDecimas = 0
+            pesoCapturado = PesoCalibracion.corregir(mediana, ceroVigente(), 1.0)
+            pesoEditadoDecimas = Math.round(pesoCapturado * 10).toInt()
+            // Se deja de escuchar: a partir de aquí el número de pantalla es el que el
+            // técnico edita, no el que manda la báscula.
+            escuchando = false
             paso = Paso.AJUSTE
-            llAjustePeso.visibility = View.VISIBLE
+            mostrarBotonesAjuste(true)
             pintarAjuste()
             pintarPasoPeso()
         }
@@ -449,20 +477,29 @@ class CalibrateActivity : BaseActivity() {
 
     /** PASO 2b — mandar el valor validado a la placa y quedarse solo con lo que no corrija. */
     private fun finalizar() {
-        val validado = pesoCapturado + correccion
+        val validado = pesoEditado
         if (validado <= 0.0) {
-            Toast.makeText(this, "El peso corregido tiene que ser mayor que 0", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "El peso tiene que ser mayor que 0", Toast.LENGTH_SHORT).show()
             return
         }
 
-        if (correccionDecimas == 0) {
+        // Sin tocar el peso capturado no hay pendiente que corregir, pero el cero del paso 1
+        // sigue siendo parte de la calibración y es AQUI donde se guarda.
+        if (abs(validado - pesoCapturado) < 0.05) {
             paso = Paso.HECHO
-            llAjustePeso.visibility = View.GONE
-            pintarPasoPeso("Sin corrección que aplicar: la báscula ya daba ${fmt(pesoCapturado)} kg.")
+            mostrarBotonesAjuste(false)
+            if (!guardarCeroDeEstaCalibracion()) return
+            volverAEscuchar()
+            pintarPasoPeso(
+                "Guardado. No hizo falta corregir la pendiente: la báscula ya daba " +
+                    "${fmt(pesoCapturado)} kg."
+            )
             return
         }
 
         paso = Paso.FINALIZANDO
+        mostrarBotonesAjuste(false)
+        escuchando = true
         pintarPasoPeso()
 
         Log.d(TAG, "📤 Pendiente: mandando $validado kg a la placa")
@@ -485,28 +522,53 @@ class CalibrateActivity : BaseActivity() {
      * ya coincide con lo validado y el factor se queda en 1.0.
      */
     private fun cerrarCalibracion(validado: Double, medianaCruda: Double) {
-        val corregido = PesoCalibracion.aplicar(this, medianaCruda)
+        val cero = ceroVigente()
+        val corregido = PesoCalibracion.corregir(medianaCruda, cero, 1.0)
         paso = Paso.HECHO
-        llAjustePeso.visibility = View.GONE
+        mostrarBotonesAjuste(false)
+
+        // Primero el cero (reinicia el factor), después el factor: es el orden que deja la
+        // calibración coherente, sin mezclar la pendiente de una pasada anterior.
+        if (!guardarCeroDeEstaCalibracion()) return
 
         if (abs(corregido - validado) <= TOLERANCIA_KG) {
-            pintarPasoPeso("La báscula aceptó la calibración: ahora marca ${fmt(corregido)} kg.")
+            pintarPasoPeso("Guardado. La báscula aceptó la calibración: ahora marca ${fmt(corregido)} kg.")
         } else {
-            val factor = PesoCalibracion.factorPara(validado, medianaCruda, PesoCalibracion.cero(this))
+            val factor = PesoCalibracion.factorPara(validado, medianaCruda, cero)
             if (factor != null && PesoCalibracion.guardarFactor(this, factor)) {
                 pintarPasoPeso(
-                    "La báscula se quedó en ${fmt(corregido)} kg en vez de ${fmt(validado)} kg, " +
-                        "así que la diferencia la corrige la app."
+                    "Guardado. La báscula se quedó en ${fmt(corregido)} kg en vez de " +
+                        "${fmt(validado)} kg, así que la diferencia la corrige la app."
                 )
             } else {
                 pintarPasoPeso(
                     "La báscula marcó ${fmt(corregido)} kg en vez de ${fmt(validado)} kg y la " +
-                        "diferencia es demasiado grande para corregirla por software. Revisa la " +
-                        "mecánica de la plataforma y vuelve a empezar."
+                        "diferencia es demasiado grande para corregirla por software. Se guardó " +
+                        "solo el cero. Revisa la mecánica de la plataforma y vuelve a empezar."
                 )
             }
         }
+        volverAEscuchar()
+    }
+
+    /**
+     * Persiste el cero medido en el paso 1. Es el único sitio donde se escribe: hasta aquí
+     * todo vivía en memoria y salir de la pantalla no dejaba rastro.
+     */
+    private fun guardarCeroDeEstaCalibracion(): Boolean {
+        val cero = ceroVigente()
+        if (!PesoCalibracion.guardarCero(this, cero)) {
+            fallar("No se pudo guardar el cero (${fmt(cero)} kg). Vuelve a empezar la calibración.")
+            return false
+        }
+        ceroPendiente = null
+        return true
+    }
+
+    private fun volverAEscuchar() {
+        escuchando = true
         refrescarEstadoGuardado()
+        pedirLectura()
     }
 
     private fun onRestablecerClicked() {
@@ -520,7 +582,9 @@ class CalibrateActivity : BaseActivity() {
 
     private fun fallar(motivo: String) {
         paso = Paso.INICIO
-        llAjustePeso.visibility = View.GONE
+        ceroPendiente = null
+        escuchando = true
+        mostrarBotonesAjuste(false)
         pintarPasoPeso(motivo)
         Toast.makeText(this, motivo, Toast.LENGTH_LONG).show()
     }
@@ -528,9 +592,11 @@ class CalibrateActivity : BaseActivity() {
     private fun reiniciarFlujoPeso() {
         cancelarTodo()
         paso = Paso.INICIO
-        correccionDecimas = 0
+        ceroPendiente = null
+        pesoEditadoDecimas = 0
         pesoCapturado = 0.0
-        llAjustePeso.visibility = View.GONE
+        escuchando = true
+        mostrarBotonesAjuste(false)
     }
 
     // ============================================================
@@ -604,7 +670,14 @@ class CalibrateActivity : BaseActivity() {
         alLlegarAck = null
         handler.removeCallbacksAndMessages(null)
         handler.removeCallbacksAndMessages(TOKEN_ACK)
-        if (ocupadoEnPeso()) paso = Paso.INICIO
+        // Cualquier calibración a medias se descarta entera: como nada se guardó hasta
+        // 'Finalizar', volver atrás deja la cabina exactamente como estaba.
+        if (paso != Paso.INICIO && paso != Paso.HECHO) {
+            paso = Paso.INICIO
+            ceroPendiente = null
+            escuchando = true
+            mostrarBotonesAjuste(false)
+        }
     }
 
     // ============================================================
@@ -612,8 +685,8 @@ class CalibrateActivity : BaseActivity() {
     // ============================================================
 
     private fun configurarBotonesAjuste() {
-        repetirAlMantener(btnPesoMenos) { cambiarCorreccion(-PASO_DECIMAS) }
-        repetirAlMantener(btnPesoMas) { cambiarCorreccion(PASO_DECIMAS) }
+        repetirAlMantener(btnPesoMenos) { cambiarPeso(-PASO_DECIMAS) }
+        repetirAlMantener(btnPesoMas) { cambiarPeso(PASO_DECIMAS) }
     }
 
     /**
@@ -648,16 +721,27 @@ class CalibrateActivity : BaseActivity() {
         }
     }
 
-    private fun cambiarCorreccion(delta: Int) {
+    private fun cambiarPeso(delta: Int) {
         if (paso != Paso.AJUSTE) return
-        correccionDecimas = (correccionDecimas + delta).coerceIn(-MAX_DECIMAS, MAX_DECIMAS)
+        pesoEditadoDecimas = (pesoEditadoDecimas + delta).coerceIn(0, MAX_PESO_DECIMAS)
         pintarAjuste()
     }
 
+    private fun mostrarBotonesAjuste(visibles: Boolean) {
+        val v = if (visibles) View.VISIBLE else View.GONE
+        btnPesoMenos.visibility = v
+        btnPesoMas.visibility = v
+        if (!visibles) tvPesoResultado.text = ""
+    }
+
+    /** El número grande ES el valor editable: no hay un segundo número que confunda. */
     private fun pintarAjuste() {
-        tvPesoCorreccion.text = String.format(Locale.US, "%+.1f", correccion)
+        tvPesoLectura.text = "${fmt(pesoEditado)} kg"
+        tvPesoLecturaPie.text = "La báscula capturó ${fmt(pesoCapturado)} kg"
+        val diferencia = pesoEditado - pesoCapturado
         tvPesoResultado.text =
-            "Capturado ${fmt(pesoCapturado)} kg  →  peso real ${fmt(pesoCapturado + correccion)} kg"
+            if (abs(diferencia) < 0.05) "Sin corregir"
+            else "Corrección: " + String.format(Locale.US, "%+.1f", diferencia) + " kg"
     }
 
     // ============================================================
@@ -665,15 +749,11 @@ class CalibrateActivity : BaseActivity() {
     // ============================================================
 
     private fun pintarLecturaEnVivo(crudo: Double) {
-        if (modoAltura) return
-        // En los pasos previos al cero todavía no hay un cero válido: se enseña el dato crudo,
-        // que es justo lo que el técnico necesita ver para saber si la plataforma está libre.
-        val sinCeroAun = paso == Paso.INICIO || paso == Paso.CERO
-        val mostrar = if (sinCeroAun) crudo else PesoCalibracion.aplicar(this, crudo)
+        if (modoAltura || paso == Paso.AJUSTE) return
+        val mostrar = corregirSegunEstado(crudo)
         tvPesoLectura.text = "${fmt(mostrar)} kg"
         tvPesoLecturaPie.text =
-            if (!sinCeroAun && PesoCalibracion.hayCorreccion(this)) "La báscula manda ${fmt(crudo)} kg"
-            else ""
+            if (abs(mostrar - crudo) >= 0.05) "La báscula manda ${fmt(crudo)} kg" else ""
     }
 
     private fun pintarPasoPeso(mensaje: String? = null) {
@@ -702,7 +782,8 @@ class CalibrateActivity : BaseActivity() {
             )
             Paso.AJUSTE -> Guion(
                 "Paso 2 de 2 — Ajustar y finalizar",
-                "Corrige con − y + hasta que el peso real sea el correcto y pulsa 'Finalizar'. " +
+                "La báscula ya no se está leyendo: el número de arriba es el que estás editando. " +
+                    "Ajústalo con − y + hasta el peso real y pulsa 'Finalizar' para guardar. " +
                     "Deja el peso sobre la plataforma: se comprueba al guardar.",
                 "Finalizar", true
             )
@@ -741,7 +822,6 @@ class CalibrateActivity : BaseActivity() {
             btnPesoPrincipal.backgroundTintList = tinte
             btnPesoMenos.backgroundTintList = tinte
             btnPesoMas.backgroundTintList = tinte
-            tvPesoCorreccion.setTextColor(colorTema)
             tvPesoPasoTitulo.setTextColor(colorTema)
             switchCalibracion.thumbTintList = tinte
             switchCalibracion.trackTintList = tinte
