@@ -115,8 +115,9 @@
                 android:textColor="#888888" />
         </LinearLayout>
 
-        <!-- CARD DE INSTRUCCIONES Y ACCIÓN -->
+        <!-- CARD DE ALTURA: instrucciones + valor + botón (flujo de siempre) -->
         <LinearLayout
+            android:id="@+id/panelAltura"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
@@ -169,6 +170,157 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Calibrar altura"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:paddingVertical="14dp"
+                android:backgroundTint="#0F3E82" />
+        </LinearLayout>
+
+        <!-- CARD DE PESO: cero por hardware, captura de 5 s, ajuste y finalizar -->
+        <LinearLayout
+            android:id="@+id/panelPeso"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="@drawable/bg_content_card"
+            android:elevation="2dp"
+            android:padding="24dp"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="16dp">
+
+                <TextView
+                    android:id="@+id/tvPesoEstado"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textSize="13sp"
+                    android:textColor="#666666"
+                    android:text="Sin corrección" />
+
+                <Button
+                    android:id="@+id/btnRestablecerPeso"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Restablecer"
+                    android:textSize="12sp"
+                    android:textColor="#B00020"
+                    android:background="@android:color/transparent" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvPesoPasoTitulo"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Paso 1 de 2 — Poner a cero"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:textColor="#0F3E82"
+                android:layout_marginBottom="8dp" />
+
+            <TextView
+                android:id="@+id/tvPesoPasoTexto"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="14sp"
+                android:textColor="#555555"
+                android:lineSpacingExtra="4dp"
+                android:layout_marginBottom="16dp" />
+
+            <TextView
+                android:id="@+id/tvPesoLectura"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="— kg"
+                android:textSize="40sp"
+                android:textStyle="bold"
+                android:textColor="#333333"
+                android:layout_marginBottom="4dp" />
+
+            <TextView
+                android:id="@+id/tvPesoLecturaPie"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:textSize="12sp"
+                android:textColor="#888888"
+                android:layout_marginBottom="20dp" />
+
+            <!-- Ajuste: corrección directa sobre lo capturado -->
+            <LinearLayout
+                android:id="@+id/llAjustePeso"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:layout_marginBottom="20dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="¿Cuánto hay que corregirle? (kg)"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    android:textColor="#333333"
+                    android:layout_marginBottom="12dp" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center">
+
+                    <Button
+                        android:id="@+id/btnPesoMenos"
+                        android:layout_width="76dp"
+                        android:layout_height="64dp"
+                        android:text="−"
+                        android:textSize="28sp"
+                        android:textColor="#FFFFFF"
+                        android:backgroundTint="#0F3E82" />
+
+                    <TextView
+                        android:id="@+id/tvPesoCorreccion"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:gravity="center"
+                        android:text="+0.0"
+                        android:textSize="30sp"
+                        android:textStyle="bold"
+                        android:textColor="#0F3E82" />
+
+                    <Button
+                        android:id="@+id/btnPesoMas"
+                        android:layout_width="76dp"
+                        android:layout_height="64dp"
+                        android:text="+"
+                        android:textSize="28sp"
+                        android:textColor="#FFFFFF"
+                        android:backgroundTint="#0F3E82" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvPesoResultado"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:textSize="15sp"
+                    android:textColor="#333333"
+                    android:layout_marginTop="12dp" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/btnPesoPrincipal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Poner a cero"
                 android:textColor="#FFFFFF"
                 android:textSize="16sp"
                 android:paddingVertical="14dp"

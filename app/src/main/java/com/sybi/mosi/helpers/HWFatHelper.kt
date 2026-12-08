@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
+import com.sybi.mosi.PesoCalibracion
 import java.io.OutputStream
 import java.util.Calendar
 
@@ -21,7 +22,10 @@ class HWFatHelper(private val context: Context) {
 
     // Variables de resultados
     var lastHeight: Double? = null
+    /** Peso YA corregido con [PesoCalibracion]: es el que ve toda la app. */
     var lastWeight: Double? = null
+    /** Peso tal cual lo manda la placa, sin corregir. Solo lo usa la pantalla de calibración. */
+    var lastWeightCrudo: Double? = null
     var lastIMC: Double? = null
 
     // Variables para composición corporal
@@ -222,6 +226,7 @@ class HWFatHelper(private val context: Context) {
     fun resetAlturaPesoResults() {
         lastHeight = null
         lastWeight = null
+        lastWeightCrudo = null
         lastIMC = null
         alturaPesoCommandSent = false
     }
@@ -508,7 +513,13 @@ class HWFatHelper(private val context: Context) {
                                                 ((data[index + 4].toInt() and 0xFF) shl 16) or
                                                 ((data[index + 5].toInt() and 0xFF) shl 8) or
                                                 (data[index + 6].toInt() and 0xFF)
-                                        lastWeight = weightRaw / 1000.0
+                                        val crudo = weightRaw / 1000.0
+                                        lastWeightCrudo = crudo
+                                        // Punto UNICO donde se corrige el peso: desde aqui
+                                        // hacia abajo (pantalla, PDF, composicion, BD,
+                                        // telemetria) todos ven el mismo numero.
+                                        lastWeight = PesoCalibracion.aplicar(context, crudo)
+                                        notificarPesoCrudo(crudo)
                                         sendAlturaPesoResult()
                                         notifyScaleStep()
                                     }
@@ -552,6 +563,19 @@ class HWFatHelper(private val context: Context) {
 
             Log.d(TAG, "✅ Altura/Peso: $lastHeight cm, $lastWeight kg")
         }
+    }
+
+    /**
+     * Emite CADA lectura de peso, corregida y sin corregir, sin esperar a que haya altura.
+     * La pantalla de calibración necesita el crudo y necesita recibirlo aunque no haya nadie
+     * bajo el sensor de altura — sendAlturaPesoResult() solo emite cuando hay ambos.
+     */
+    private fun notificarPesoCrudo(crudo: Double) {
+        val intent = Intent("DEVICE_DATA_RECEIVED")
+        intent.putExtra("type", "PESO_CRUDO")
+        intent.putExtra("weight_raw", crudo)
+        intent.putExtra("weight", PesoCalibracion.aplicar(context, crudo))
+        LocalBroadcastManager.getInstance(context).sendBroadcast(intent)
     }
 
     private fun notifyScaleStep() {
@@ -1067,6 +1091,7 @@ class HWFatHelper(private val context: Context) {
         // ✅ Resetear altura/peso
         lastHeight = null
         lastWeight = null
+        lastWeightCrudo = null
         lastIMC = null
 
         // ✅ Resetear composición corporal
