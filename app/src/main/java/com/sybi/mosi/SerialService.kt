@@ -60,6 +60,9 @@ class SerialService : Service() {
 
     // ✅ Flag para saber si hay una calibración en curso
     private var calibracionEnCurso = false
+    // Que se pidio calibrar: "altura", "peso" o "cero". El ack de la placa es el mismo para
+    // peso y cero (0x2D), asi que sin esto la pantalla no sabria a cual de los dos responde.
+    private var tipoCalibracionEnCurso = ""
 
     private val binder = SerialBinder()
 
@@ -323,7 +326,11 @@ class SerialService : Service() {
                     }
 
                     calibracionEnCurso = true
+                    tipoCalibracionEnCurso = tipo
 
+                    // "cero" es el mismo comando de peso con valor 0 y la plataforma vacia:
+                    // es como estas placas fijan su punto cero. Antes era inalcanzable porque
+                    // la pantalla rechazaba cualquier valor <= 0.
                     val ok = if (tipo == "altura") {
                         hwFatHelper.calibrateHeight(outStream, alturaPesoPortPath, valor)
                     } else {
@@ -332,6 +339,7 @@ class SerialService : Service() {
 
                     if (!ok) {
                         calibracionEnCurso = false
+                        tipoCalibracionEnCurso = ""
                         enviarResultadoCalibracion(tipo, "ERROR", "Error al enviar comando")
                     }
                     // Si ok = true, esperamos respuesta del dispositivo.
@@ -642,13 +650,16 @@ class SerialService : Service() {
             if (!calibracionEnCurso) return@parseCalibrationData
 
             calibracionEnCurso = false
+            // Si lo pedido fue el cero, el ack de peso (0x2D) es la respuesta a ESO.
+            val tipoPeso = if (tipoCalibracionEnCurso == "cero") "cero" else "peso"
+            tipoCalibracionEnCurso = ""
 
             when (result.type) {
                 HWFatHelper.CalibrationType.WEIGHT -> {
                     if (result.status == HWFatHelper.CalibrationStatus.OK) {
-                        enviarResultadoCalibracion("peso", "OK")
+                        enviarResultadoCalibracion(tipoPeso, "OK")
                     } else {
-                        enviarResultadoCalibracion("peso", "ERROR", "Error del dispositivo")
+                        enviarResultadoCalibracion(tipoPeso, "ERROR", "Error del dispositivo")
                     }
                 }
                 HWFatHelper.CalibrationType.HEIGHT -> {
