@@ -5,8 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.Log
-import com.google.gson.Gson
+import com.sybi.mosi.network.ApiGson
 import com.sybi.mosi.network.LogoClienteDto
+import com.sybi.mosi.network.LogoImagenDto
 import com.sybi.mosi.network.RetrofitClient
 import java.io.File
 import java.net.HttpURLConnection
@@ -61,9 +62,9 @@ object ClienteLogoCache {
         // Esto NO hace que el logo dependa de tener red: si el servidor no responde,
         // obtenerDto cae al DTO cacheado e intentarDescargar devuelve la ultima copia buena
         // en disco. Y si aun asi no hay nada, LogoSyncHelper deja intacto el logo actual.
-        val izq = dto?.logoIzquierdo?.let { descargarSiHaceFalta(dirLogos, idCliente, "izq", it) }
-        val der = dto?.logoDerecho?.let { descargarSiHaceFalta(dirLogos, idCliente, "der", it) }
-        val firma = dto?.firma?.let { descargarSiHaceFalta(dirLogos, idCliente, "firma", it) }
+        val izq = descargarSiHaceFalta(dirLogos, idCliente, "izq", dto?.logoIzquierdo)
+        val der = descargarSiHaceFalta(dirLogos, idCliente, "der", dto?.logoDerecho)
+        val firma = descargarSiHaceFalta(dirLogos, idCliente, "firma", dto?.firma?.let { LogoImagenDto(url = it) })
 
         if (dto == null && izq == null && der == null && firma == null) return null
 
@@ -143,7 +144,7 @@ object ClienteLogoCache {
         }
 
         if (remoto != null) {
-            prefs.edit().putString("dto_$idCliente", Gson().toJson(remoto)).apply()
+            prefs.edit().putString("dto_$idCliente", ApiGson.instance.toJson(remoto)).apply()
             return remoto
         }
 
@@ -151,7 +152,7 @@ object ClienteLogoCache {
         // usar lo último que se haya cacheado para este cliente, si existe.
         val cachedJson = prefs.getString("dto_$idCliente", null) ?: return null
         return try {
-            Gson().fromJson(cachedJson, LogoClienteDto::class.java)
+            ApiGson.instance.fromJson(cachedJson, LogoClienteDto::class.java)
         } catch (e: Exception) {
             Log.w(TAG, "Caché de logos de cliente $idCliente corrupta: ${e.message}")
             null
@@ -159,38 +160,30 @@ object ClienteLogoCache {
     }
 
     /**
-     * Resuelve el logo de un slot (izq/der/firma) PREFIRIENDO su versión SVG:
-     * se prueba la misma ruta que dio la API pero con extensión .svg antes
-     * que el archivo "normal" (el que realmente trae logoIzquierdo/Derecho);
-     * si el SVG no existe en el servidor, se usa el archivo normal tal cual.
-     * Si ninguno se puede resolver, devuelve null (InformeBuilder cae al logo
-     * por defecto de la app).
+     * Descarga (si hace falta) la imagen de un slot y devuelve su ruta local.
+     *
+     * Antes aquí se probaba a ciegas "la misma URL pero con .svg" antes que la que daba la
+     * API. Eso ya no hace falta y hacía daño: desde 2026-11-03 es el SERVIDOR el que elige
+     * el SVG de la carpeta del cliente por encima de la ruta de la columna, y nos lo dice en
+     * el campo `tipo`. El sondeo a ciegas, además, podía resucitar el logo anterior: si la
+     * petición del .svg inventado fallaba por red, el catch de [intentarDescargar] devolvía
+     * la copia en caché de ESE nombre de archivo aunque viniera de otra URL, y se cortaba
+     * ahí sin llegar a pedir la imagen buena.
+     *
+     * Devuelve null si no hay nada que resolver (InformeBuilder cae al logo por defecto).
      */
-    private fun descargarSiHaceFalta(dir: File, idCliente: String, slot: String, url: String?): String? {
+    private fun descargarSiHaceFalta(dir: File, idCliente: String, slot: String, imagen: LogoImagenDto?): String? {
+        val url = imagen?.url
         if (url.isNullOrBlank()) return null
-
-        val urlSvg = construirUrlSvgHermana(url)
-        if (urlSvg != null) {
-            val pathSvg = intentarDescargar(dir, idCliente, slot, urlSvg, "svg")
-            if (pathSvg != null) return pathSvg
-        }
-
-        val ext = url.substringAfterLast('.', "png").take(4).ifBlank { "png" }
+        // La extensión la manda el servidor en `tipo`; solo se adivina desde la URL cuando
+        // el campo no viene (caché vieja, o la respuesta del POST, que sigue mandando string).
+        val ext = (imagen.tipo?.takeIf { it.isNotBlank() }
+            ?: url.substringAfterLast('.', "png"))
+            .lowercase()
+            .filter { it.isLetterOrDigit() }
+            .take(4)
+            .ifBlank { "png" }
         return intentarDescargar(dir, idCliente, slot, url, ext)
-    }
-
-    /**
-     * Misma ruta que [url] pero cambiando su extensión a .svg (p. ej.
-     * ".../archivo.png" -> ".../archivo.svg"). Devuelve null si [url] ya es
-     * un .svg (no hay "hermano" que buscar) o si no tiene extensión real.
-     */
-    private fun construirUrlSvgHermana(url: String): String? {
-        val ultimoPunto = url.lastIndexOf('.')
-        val ultimaBarra = url.lastIndexOf('/')
-        if (ultimoPunto <= ultimaBarra) return null
-        val extensionActual = url.substring(ultimoPunto + 1)
-        if (extensionActual.equals("svg", ignoreCase = true)) return null
-        return url.substring(0, ultimoPunto) + ".svg"
     }
 
     /**
@@ -259,12 +252,21 @@ object ClienteLogoCache {
             temp.delete()
             if (fechaServidor > 0) file.setLastModified(fechaServidor)
             marcadorUrl.writeText(url)
+            // El logo pudo cambiar de formato (p. ej. de .png a .svg). La copia anterior se
+            // queda huérfana y rutaImagenSlotActual() coge la primera que liste el filesystem,
+            // así que la miniatura de Ajustes podía seguir enseñando la vieja indefinidamente.
+            dir.listFiles { f ->
+                f.isFile && f.nameWithoutExtension == "${idCliente}_$slot" &&
+                    f != file && f != marcadorUrl
+            }?.forEach { it.delete() }
             file.absolutePath
         } catch (e: Exception) {
             Log.w(TAG, "No se pudo descargar logo ($slot, .$ext) del cliente $idCliente: ${e.message}")
             temp.delete()
-            // Si ya había una copia previa COMPLETA (de otra URL), mejor usarla que no mostrar nada.
-            if (file.exists()) file.absolutePath else null
+            // Si ya había una copia completa DE ESTA MISMA URL, mejor usarla que no mostrar nada.
+            // Antes bastaba con que el archivo existiera, viniera de donde viniera: un fallo de
+            // red al pedir una imagen NUEVA devolvía la ANTERIOR como si fuera la buena.
+            if (hayCopiaDeEstaUrl) file.absolutePath else null
         }
     }
 
