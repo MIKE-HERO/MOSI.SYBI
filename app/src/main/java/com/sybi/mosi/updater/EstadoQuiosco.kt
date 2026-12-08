@@ -40,8 +40,20 @@ object EstadoQuiosco : Application.ActivityLifecycleCallbacks {
         app.registerActivityLifecycleCallbacks(this)
     }
 
-    /** La pantalla de actualizacion ya esta en marcha: no hay nada que diferir. */
-    fun actualizando(): Boolean = pantallaActual == "UpdateActivity"
+    /**
+     * Pantallas del propio actualizador. NO cuentan como "la pantalla en la que
+     * esta el quiosco": se ponen ENCIMA de lo que hubiera, asi que si tapan una
+     * medicion a medias, lo que importa sigue siendo la medicion. Registrarlas
+     * borraria justamente el dato que hace falta para decidir.
+     */
+    private val PANTALLAS_DEL_ACTUALIZADOR = setOf("UpdateActivity", "UpdatePromptActivity")
+
+    /** La pantalla de actualizacion ya esta en marcha. */
+    fun actualizando(): Boolean = PANTALLAS_DEL_ACTUALIZADOR.contains(ultimaResumida)
+
+    /** Lo ultimo que se reanudo, incluidas las pantallas del actualizador. */
+    @Volatile
+    private var ultimaResumida: String? = null
 
     /**
      * Por que NO se puede actualizar ahora, o null si se puede.
@@ -65,11 +77,15 @@ object EstadoQuiosco : Application.ActivityLifecycleCallbacks {
     fun libreParaActualizar(context: Context): Boolean = motivoParaEsperar(context) == null
 
     override fun onActivityResumed(activity: Activity) {
-        pantallaActual = activity.javaClass.simpleName
+        val nombre = activity.javaClass.simpleName
+        ultimaResumida = nombre
+        if (!PANTALLAS_DEL_ACTUALIZADOR.contains(nombre)) pantallaActual = nombre
     }
 
     override fun onActivityPaused(activity: Activity) {
-        if (pantallaActual == activity.javaClass.simpleName) pantallaActual = null
+        val nombre = activity.javaClass.simpleName
+        if (PANTALLAS_DEL_ACTUALIZADOR.contains(nombre)) return
+        if (pantallaActual == nombre) pantallaActual = null
     }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
