@@ -380,6 +380,9 @@ class MosiActivationActivity : BaseActivity() {
         status.text = "Cabina vinculada y activada correctamente."
         status.visibility = View.VISIBLE
         MosiTelemetryWorker.schedule(this)
+        // Al arrancar la app la cabina todavia no estaba activada, asi que el latido
+        // periodico de respaldo no se programo. Es aqui donde toca.
+        MosiTelemetryWorker.programarPeriodico(this)
         MedicionesSyncWorker.schedule(this, 5L)
         setResult(RESULT_OK)
         finish()

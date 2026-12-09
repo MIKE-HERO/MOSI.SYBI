@@ -5,9 +5,11 @@ import android.util.Log
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -23,7 +25,13 @@ class MosiTelemetryWorker(appContext: Context, params: WorkerParameters) :
     companion object {
         private const val TAG = "MosiTelemetryWorker"
         private const val UNIQUE_WORK = "mosi-telemetry-next"
+        private const val TRABAJO_PERIODICO = "mosi-telemetry-periodico"
         private const val KEY_REQUEST_ID = "request_id"
+        private const val KEY_PERIODICO = "periodico"
+
+        /** 15 min es el minimo que admite WorkManager para trabajo periodico. */
+        private const val PERIODO_MINUTOS = 15L
+        private const val FLEX_MINUTOS = 5L
 
         fun schedule(context: Context, delaySeconds: Long = 0L) {
             val activated = MosiSecureStore.estaActivado(context)
@@ -47,6 +55,44 @@ class MosiTelemetryWorker(appContext: Context, params: WorkerParameters) :
             )
             Log.d(TAG, "✅ [LATIDO] Trabajo de telemetría encolado correctamente en WorkManager.")
         }
+
+        /**
+         * Latido periódico de respaldo, cada 15 minutos.
+         *
+         * El latido normal es una cadena: cada envío correcto programa el siguiente desde
+         * doWork(). Eso funciona mientras la cadena no se rompa, pero tiene un punto frágil:
+         * un 401 o un 403 devuelve Result.failure() y ahí la cadena muere para siempre. No
+         * se reprograma nada, y la cabina deja de reportar hasta que alguien vuelva a la
+         * pantalla principal -- que es justo lo que no pasa en una cabina desatendida.
+         *
+         * Este trabajo periódico no depende de la cadena ni de ninguna pantalla: WorkManager
+         * lo repite por su cuenta, sobrevive a que muera el proceso y se reprograma solo tras
+         * reiniciar el equipo. Con KEEP no pisa al que ya esté encolado, así que llamarlo en
+         * cada arranque es inofensivo.
+         *
+         * No sustituye a la cadena, le pone suelo: en la pantalla principal se sigue latiendo
+         * cada 2 minutos y esto solo entra cuando lo otro falla.
+         */
+        fun programarPeriodico(context: Context) {
+            if (!MosiSecureStore.estaActivado(context)) {
+                Log.w(TAG, "⚠️ [LATIDO] Cabina no activada: no se programa el latido periódico")
+                return
+            }
+            val request = PeriodicWorkRequestBuilder<MosiTelemetryWorker>(
+                PERIODO_MINUTOS, TimeUnit.MINUTES,
+                FLEX_MINUTOS, TimeUnit.MINUTES
+            )
+                .setInputData(workDataOf(KEY_PERIODICO to true))
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                .build()
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+                TRABAJO_PERIODICO,
+                ExistingPeriodicWorkPolicy.KEEP,
+                request
+            )
+            Log.d(TAG, "✅ [LATIDO] Latido periódico de respaldo programado cada $PERIODO_MINUTOS min")
+        }
     }
 
     override suspend fun doWork(): Result {
@@ -65,7 +111,11 @@ class MosiTelemetryWorker(appContext: Context, params: WorkerParameters) :
             val pendingPacientes = database.pacienteDao().contarPendientesSincronizacion()
             val pendingResultados = database.resultadoDao().contarPendientesSincronizacion()
             val pending = pendingPacientes + pendingResultados
-            val requestId = inputData.getString(KEY_REQUEST_ID) ?: "desconocido"
+            // Uno nuevo por ejecución. El servidor descarta por request_id repetido, así que
+            // un valor fijo -- el del trabajo periódico, que no puede cambiar su inputData --
+            // convertiría todos los latidos menos el primero en duplicados silenciosos.
+            val requestId = inputData.getString(KEY_REQUEST_ID)?.takeIf { it.isNotBlank() }
+                ?: UUID.randomUUID().toString()
 
             Log.d(TAG, "📊 [LATIDO] Datos recolectados - Pendientes sync: $pending (Pacientes: $pendingPacientes, Resultados: $pendingResultados). RequestID: $requestId")
 
@@ -81,7 +131,13 @@ class MosiTelemetryWorker(appContext: Context, params: WorkerParameters) :
             val interval = MosiSecureStore.intervaloSegundos(applicationContext)
             Log.d(TAG, "✅ [LATIDO] ¡Latido enviado exitosamente! Última sync: $now. Reprogramando próximo latido en ${interval}s.")
 
-            schedule(applicationContext, interval)
+            // Solo encadena el latido normal. Si lo hiciera también el periódico, cada
+            // ejecución suya abriría una cadena nueva y acabarían solapándose.
+            if (inputData.getBoolean(KEY_PERIODICO, false)) {
+                Log.d(TAG, "🔁 [LATIDO] Era el latido periódico de respaldo: no encadena otro.")
+            } else {
+                schedule(applicationContext, interval)
+            }
             Result.success()
         } catch (e: MosiApiException) {
             Log.e(TAG, "❌ [LATIDO] MosiApiException al enviar telemetría: ${e.message} (HTTP code: ${e.statusCode})", e)
