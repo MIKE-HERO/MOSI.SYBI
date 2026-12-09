@@ -69,13 +69,8 @@ class MosiApp : Application() {
         // o en teleconsulta le corta la sesion a mitad.
         com.sybi.mosi.updater.EstadoQuiosco.registrar(this)
 
-        // El quiosco revisa el canal tres veces: al encender (justo aqui debajo) y en las dos
-        // ventanas diarias de UpdateScheduler.HORAS_REVISION (14:00 y 16:00).
+        // El quiosco revisa el canal en las ventanas diarias de UpdateScheduler.HORAS_REVISION (14:00 y 16:00)
+        // y al estar en MainActivity. Nunca busca actualizaciones desde Application ni fuera de MainActivity.
         com.sybi.mosi.updater.UpdateScheduler.programarVentanasDiarias(this)
-
-        // Comprobar y actualizar de forma silenciosa UNICAMENTE al arrancar la app (cuando se enciende el quiosco).
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            com.sybi.mosi.updater.UpdateManager(this@MosiApp).checkAndAutoUpdateOnStartup()
-        }
     }
 }

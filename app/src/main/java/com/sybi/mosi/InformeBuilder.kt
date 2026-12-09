@@ -203,6 +203,7 @@ class InformeBuilder(
                 rangeBar(RangosSalud.imc(), actual.imc.f())
             ),
             columnaGraficas(
+                grafica("Tendencia de cambio de peso", tendencia(asc) { it.peso.f() }),
                 grafica("Tendencia de cambio de IMC", tendencia(asc) { it.imc.f() })
             )
         )
@@ -1051,7 +1052,11 @@ class InformeBuilder(
         return raw.take(5)
     }
 
-    private fun String?.f(): Float? = this?.trim()?.replace(",", ".")?.toFloatOrNull()
+    private fun String?.f(): Float? {
+        if (this.isNullOrBlank()) return null
+        val cleaned = this.trim().replace(",", ".").replace(Regex("[^0-9.]"), "")
+        return cleaned.toFloatOrNull()
+    }
 
     private fun fmt(valor: String, unidad: String): String {
         val limpio = valor.trim()

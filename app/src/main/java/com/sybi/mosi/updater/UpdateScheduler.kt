@@ -111,6 +111,12 @@ object UpdateScheduler {
             }
         }
 
+        val motivo = EstadoQuiosco.motivoParaEsperar(ctx)
+        if (motivo != null) {
+            Log.i(TAG, "Aviso de actualizacion omitido: $motivo")
+            return
+        }
+
         UpdatePromptActivity.start(ctx, release)
     }
 
@@ -310,6 +316,13 @@ object UpdateScheduler {
                 return Result.success()
             }
 
+            val motivoPost = EstadoQuiosco.motivoParaEsperar(ctx)
+            if (motivoPost != null) {
+                Log.i(TAG, "Ventana: el estado del quiosco cambio durante la consulta ($motivoPost); se reintentara mas tarde")
+                encolarVentana(ctx, TimeUnit.MINUTES.toMillis(MINUTOS_REINTENTO_SI_OCUPADO))
+                return Result.success()
+            }
+
             if (release == null) {
                 Log.d(TAG, "Ventana sin novedades: el quiosco ya esta al dia")
             } else if (release.mandatory) {
@@ -355,6 +368,13 @@ object UpdateScheduler {
             } catch (e: Exception) {
                 Log.w(TAG, "No se pudo consultar el canal a la hora programada: ${e.message}")
                 return Result.retry()
+            }
+
+            val motivoPost = EstadoQuiosco.motivoParaEsperar(ctx)
+            if (motivoPost != null) {
+                Log.i(TAG, "Actualizacion programada aplazada: el estado del quiosco cambio durante la consulta ($motivoPost)")
+                encolar(ctx, TimeUnit.MINUTES.toMillis(MINUTOS_REINTENTO_SI_OCUPADO))
+                return Result.success()
             }
 
             if (release == null) {

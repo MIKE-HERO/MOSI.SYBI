@@ -267,38 +267,8 @@ class SettingsActivity : BaseActivity() {
         val prefs = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
         prefs.edit().putBoolean("SystemNavigationVisible", visible).apply()
 
-        val valKey = if (visible) "1" else "0"
-        val hideVal = if (visible) "0" else "1"
-
-        val cmd = "settings put system virtual_keys $valKey; " +
-                "settings put system show_virtual_keys $valKey; " +
-                "settings put system navigation_bar_show $valKey; " +
-                "settings put system system_bar_show $valKey; " +
-                "settings put system hide_navigation_bar $hideVal; " +
-                "settings put system status_bar_show $valKey; " +
-                "settings put system swipe_to_show 0; " +
-                "settings put system hidebar_swipe 0; " +
-                "settings put system hidebar_button 0; " +
-                "settings put system hide_bar_btn 0" +
-                // `policy_control` -- la opción que de verdad apaga los
-                // botones -- ya NO va aquí: la escribe NavegacionSistema, que
-                // primero intenta con WRITE_SECURE_SETTINGS y solo cae a `su`
-                // si no lo tiene. Todo este comando depende de root, y en una
-                // cabina sin root no llegaba nada al sistema.
-                if (visible) "; wm overscan 0,0,0,0" else ""
-
         lifecycleScope.launch(Dispatchers.IO) {
-            // La opción de AOSP primero, que es la que funciona sin root.
             val via = NavegacionSistema.aplicar(this@SettingsActivity, visible)
-            // Botones virtuales: va emparejado con el interruptor. Sin root
-            // tambien, si el instalador habilito WRITE_SETTINGS.
-            NavegacionSistema.aplicarClavesDeFabricante(this@SettingsActivity, visible)
-            // Las claves de fabricante después, como refuerzo donde la ROM
-            // las respeta. Si no hay root esto no hace nada, y da igual.
-            runCatching {
-                val process = Runtime.getRuntime().exec(arrayOf("su", "-c", cmd))
-                process.waitFor()
-            }
             withContext(Dispatchers.Main) {
                 actualizarBotonNavegacion(visible)
                 LocalBroadcastManager.getInstance(this@SettingsActivity)

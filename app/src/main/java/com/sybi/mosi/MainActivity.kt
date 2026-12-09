@@ -673,19 +673,31 @@ class MainActivity : BaseActivity() {
         comprobarActualizacionPendiente()
     }
 
+    private var ultimaComprobacionActualizacionMs: Long = 0L
+
     /**
-     * El quiosco vuelve a estar libre: si una actualizacion se quedo esperando porque habia un
-     * paciente midiendose o en teleconsulta, se aplica ahora.
-     *
-     * El retraso cumple dos funciones: dar tiempo a que EstadoQuiosco registre esta pantalla
-     * (su callback corre DESPUES de onResume, asi que comprobar aqui mismo daria "ocupado"), y
-     * no reiniciar la app en el mismo instante en que alguien acaba de volver al inicio y
-     * todavia podria estar tocando la pantalla.
+     * El quiosco vuelve a estar libre en MainActivity: si una actualizacion se quedo esperando
+     * se aplica ahora. Si no hay pendiente, se consulta en segundo plano si hay una nueva versión.
      */
     private fun comprobarActualizacionPendiente() {
-        if (!com.sybi.mosi.updater.UpdateScheduler.hayInstalacionPendiente(this)) return
-        actualizacionHandler.removeCallbacks(actualizacionRunnable)
-        actualizacionHandler.postDelayed(actualizacionRunnable, ESPERA_ACTUALIZACION_PENDIENTE_MS)
+        if (com.sybi.mosi.updater.UpdateScheduler.hayInstalacionPendiente(this)) {
+            actualizacionHandler.removeCallbacks(actualizacionRunnable)
+            actualizacionHandler.postDelayed(actualizacionRunnable, ESPERA_ACTUALIZACION_PENDIENTE_MS)
+        } else {
+            comprobarBuscarActualizacionAutomatica()
+        }
+    }
+
+    private fun comprobarBuscarActualizacionAutomatica() {
+        if (!com.sybi.mosi.integration.MosiSecureStore.estaActivado(this)) return
+        val ahora = System.currentTimeMillis()
+        if (ahora - ultimaComprobacionActualizacionMs < 300_000L) return
+        ultimaComprobacionActualizacionMs = ahora
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(1000L)
+            com.sybi.mosi.updater.UpdateManager(this@MainActivity).checkAndAutoUpdateOnStartup()
+        }
     }
 
     /**

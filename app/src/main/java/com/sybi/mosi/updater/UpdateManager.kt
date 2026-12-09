@@ -242,7 +242,17 @@ class UpdateManager(private val context: Context) {
      * quiosco que ya estaba al dia.
      */
     suspend fun buscarActualizacionPendiente(): MosiRelease? = withContext(Dispatchers.IO) {
+        val motivoInicial = EstadoQuiosco.motivoParaEsperar(context)
+        if (motivoInicial != null) {
+            Log.i(TAG, "Búsqueda de actualización omitida (no está en MainActivity: $motivoInicial)")
+            return@withContext null
+        }
         val release = fetchReleases().firstOrNull() ?: return@withContext null
+        val motivoPostFetch = EstadoQuiosco.motivoParaEsperar(context)
+        if (motivoPostFetch != null) {
+            Log.i(TAG, "Búsqueda de actualización cancelada (el quiosco cambió de pantalla durante la consulta: $motivoPostFetch)")
+            return@withContext null
+        }
         val nombreInstalado = try {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
         } catch (e: Exception) {
@@ -312,10 +322,17 @@ class UpdateManager(private val context: Context) {
 
     /**
      * Revisa en el arranque si el canal MOSI asignó una nueva versión. Si la hay,
-     * la descarga e instala de forma silenciosa e ininterrumpida.
+     * la descarga e instala de forma silenciosa e ininterrumpida (únicamente si el quiosco
+     * está en la pantalla principal).
      */
     suspend fun checkAndAutoUpdateOnStartup(onStatusUpdate: ((String) -> Unit)? = null): Boolean = withContext(Dispatchers.IO) {
         try {
+            val motivoInicial = EstadoQuiosco.motivoParaEsperar(context)
+            if (motivoInicial != null) {
+                Log.i(TAG, "Búsqueda de actualización automática omitida: $motivoInicial")
+                return@withContext false
+            }
+
             val pInfo = try {
                 context.packageManager.getPackageInfo(context.packageName, 0)
             } catch (e: Exception) {
@@ -328,6 +345,12 @@ class UpdateManager(private val context: Context) {
             val releases = fetchReleases()
             if (releases.isEmpty()) {
                 Log.d(TAG, "El canal MOSI no asignó una actualización.")
+                return@withContext false
+            }
+
+            val motivoPostFetch = EstadoQuiosco.motivoParaEsperar(context)
+            if (motivoPostFetch != null) {
+                Log.i(TAG, "Búsqueda de actualización cancelada: el quiosco ya no está en MainActivity ($motivoPostFetch)")
                 return@withContext false
             }
 

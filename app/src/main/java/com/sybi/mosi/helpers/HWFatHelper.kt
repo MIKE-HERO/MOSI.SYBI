@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
+import com.sybi.mosi.AlturaCalibracion
 import com.sybi.mosi.PesoCalibracion
 import java.io.OutputStream
 import java.util.Calendar
@@ -515,10 +516,8 @@ class HWFatHelper(private val context: Context) {
                                                 (data[index + 6].toInt() and 0xFF)
                                         val crudo = weightRaw / 1000.0
                                         lastWeightCrudo = crudo
-                                        // Punto UNICO donde se corrige el peso: desde aqui
-                                        // hacia abajo (pantalla, PDF, composicion, BD,
-                                        // telemetria) todos ven el mismo numero.
                                         lastWeight = PesoCalibracion.aplicar(context, crudo)
+                                        Log.d(TAG, "⚖️ [SERIAL 0xD1 NATIVO] weightRaw=$weightRaw -> peso real crudo: $crudo kg")
                                         notificarPesoCrudo(crudo)
                                         sendAlturaPesoResult()
                                         notifyScaleStep()
@@ -528,7 +527,9 @@ class HWFatHelper(private val context: Context) {
                                     if (length == 5) {
                                         val heightRaw = ((data[index + 3].toInt() and 0xFF) shl 8) or
                                                 (data[index + 4].toInt() and 0xFF)
-                                        lastHeight = heightRaw / 10.0
+                                        val crudoHeight = heightRaw / 10.0
+                                        lastHeight = AlturaCalibracion.aplicar(context, crudoHeight)
+                                        Log.d(TAG, "📏 [SERIAL 0xD2 NATIVO] heightRaw=$heightRaw -> altura cruda: $crudoHeight cm, final: $lastHeight cm")
                                         sendAlturaPesoResult()
                                         notifyScaleStep()
                                     }
@@ -1172,6 +1173,50 @@ class HWFatHelper(private val context: Context) {
     }
 
     /**
+     * Resetea el cero de la báscula (COMM_GX_0_DIAN / 0x48 / [91, 4, 99, 72, 10]).
+     */
+    fun reset0Dian(outStream: OutputStream, portPath: String): Boolean {
+        return try {
+            val bs = byteArrayOf(0x5B, 0x04, 0x63, 0x48, 0x0A)
+            outStream.write(bs)
+            outStream.flush()
+            Log.d(TAG, "📤 Comando RESET 0 DIAN (Cero) enviado: ${bytesToHex(bs)}")
+
+            val txIntent = Intent("SERIAL_RAW_DATA")
+            txIntent.putExtra("port", portPath)
+            txIntent.putExtra("data", bytesToHex(bs))
+            txIntent.putExtra("type", "TX")
+            LocalBroadcastManager.getInstance(context).sendBroadcast(txIntent)
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Error al resetear cero: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * Limpia el peso de la báscula (COMM_CLEAR_WEIGHT / 0x20 / [91, 4, 99, 32, -30]).
+     */
+    fun clearWeight(outStream: OutputStream, portPath: String): Boolean {
+        return try {
+            val bs = byteArrayOf(0x5B, 0x04, 0x63, 0x20, 0xE2.toByte())
+            outStream.write(bs)
+            outStream.flush()
+            Log.d(TAG, "📤 Comando CLEAR WEIGHT enviado: ${bytesToHex(bs)}")
+
+            val txIntent = Intent("SERIAL_RAW_DATA")
+            txIntent.putExtra("port", portPath)
+            txIntent.putExtra("data", bytesToHex(bs))
+            txIntent.putExtra("type", "TX")
+            LocalBroadcastManager.getInstance(context).sendBroadcast(txIntent)
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Error al limpiar peso: ${e.message}")
+            false
+        }
+    }
+
+    /**
      * Envía el comando de calibración de altura.
      * @param height Altura real del objeto patrón en cm (ej: 170.0)
      */
@@ -1224,7 +1269,7 @@ class HWFatHelper(private val context: Context) {
                 // type 0x73 = 's' = 115 (respuestas del dispositivo)
                 if (type == 115 && length >= 4) {
                     when (subType) {
-                        45 -> { // 0x2D CALIBRATION_WEIGHT
+                        45, 72, 32 -> { // 0x2D CALIBRATION_WEIGHT, 0x48 RESPONSE_0_DIAN, 0x20 RESPONSE_CLEAR
                             onResult(CalibrationResult(CalibrationType.WEIGHT, CalibrationStatus.OK))
                             return
                         }

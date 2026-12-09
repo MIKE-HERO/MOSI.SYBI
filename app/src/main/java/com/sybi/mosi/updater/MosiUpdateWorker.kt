@@ -23,12 +23,22 @@ class MosiUpdateWorker(appContext: Context, params: WorkerParameters) :
     override suspend fun doWork(): Result {
         if (!MosiSecureStore.estaActivado(applicationContext)) return Result.success()
 
+        val motivo = EstadoQuiosco.motivoParaEsperar(applicationContext)
+        if (motivo != null) {
+            Log.d(TAG, "Búsqueda de actualización omitida por MosiUpdateWorker: $motivo")
+            return Result.success()
+        }
+
         return try {
-            // Antes se tomaba la primera release del canal y se abria la pantalla de
-            // actualizacion SIN comparar nada: con el quiosco ya al dia, el monitor le habria
-            // plantado encima la pantalla de actualizacion cada vez que corriera.
             val release = UpdateManager(applicationContext).buscarActualizacionPendiente()
                 ?: return Result.success()
+
+            // Re-verificar que el quiosco siga en MainActivity despues de la consulta de red
+            val motivoPost = EstadoQuiosco.motivoParaEsperar(applicationContext)
+            if (motivoPost != null) {
+                Log.i(TAG, "Actualización detectada pero el quiosco ya no está en MainActivity ($motivoPost); se cancela")
+                return Result.success()
+            }
 
             // Una actualizacion obligatoria no se negocia. Una opcional pasa por el aviso de
             // tres opciones (actualizar / posponer / programar), que ademas respeta un aplazo
@@ -78,6 +88,7 @@ class MosiUpdateWorker(appContext: Context, params: WorkerParameters) :
 
         fun checkNow(context: Context, delaySeconds: Long = 4L) {
             if (!MosiSecureStore.estaActivado(context)) return
+            if (!EstadoQuiosco.libreParaActualizar(context)) return
             val request = OneTimeWorkRequestBuilder<MosiUpdateWorker>()
                 .setInitialDelay(delaySeconds.coerceAtLeast(0L), TimeUnit.SECONDS)
                 .setConstraints(

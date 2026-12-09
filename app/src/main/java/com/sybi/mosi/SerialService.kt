@@ -333,6 +333,8 @@ class SerialService : Service() {
                     // la pantalla rechazaba cualquier valor <= 0.
                     val ok = if (tipo == "altura") {
                         hwFatHelper.calibrateHeight(outStream, alturaPesoPortPath, valor)
+                    } else if (tipo == "cero") {
+                        hwFatHelper.reset0Dian(outStream, alturaPesoPortPath)
                     } else {
                         hwFatHelper.calibrateWeight(outStream, alturaPesoPortPath, valor)
                     }
