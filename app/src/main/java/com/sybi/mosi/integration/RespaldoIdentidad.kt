@@ -159,13 +159,29 @@ object RespaldoIdentidad {
     fun restaurarSiHaceFalta(context: Context): Boolean {
         try {
             val prefs = context.getSharedPreferences("DevicePrefs", Context.MODE_PRIVATE)
-            if (prefs.getBoolean(PREF_RESTAURADO, false)) return false
-            if (MosiSecureStore.estaActivado(context)) {
-                // Ya viene activada: el update conservo los datos. Se marca para
-                // no volver a mirar el archivo en cada arranque.
-                prefs.edit().putBoolean(PREF_RESTAURADO, true).apply()
-                return false
+
+            // Dos averias distintas se veian igual desde fuera: la cabina nunca
+            // se activo, o su almacen cifrado dejo de ser legible. La segunda es
+            // la que reportan las cabinas que "piden reactivacion" estando dadas
+            // de alta: la llave maestra del Keystore deja de servir -- pasa en
+            // Android 7.1.2 tras un reinicio o una actualizacion del sistema -- y
+            // a partir de ahi toda lectura falla aunque el archivo este intacto.
+            val almacenRoto = !MosiSecureStore.almacenLegible(context)
+
+            if (!almacenRoto) {
+                if (prefs.getBoolean(PREF_RESTAURADO, false)) return false
+                if (MosiSecureStore.estaActivado(context)) {
+                    // Ya viene activada: el update conservo los datos. Se marca
+                    // para no volver a mirar el archivo en cada arranque.
+                    prefs.edit().putBoolean(PREF_RESTAURADO, true).apply()
+                    return false
+                }
             }
+            // Un almacen roto ignora PREF_RESTAURADO a proposito. Esa marca existe
+            // para no repetir la restauracion de una reinstalacion, pero el
+            // Keystore puede romperse en cualquier momento, tantas veces como
+            // quiera. Si la marca frenara tambien este caso, la cabina se
+            // recuperaria la primera vez y nunca mas.
             val file = archivo()
             if (!file.exists()) {
                 Log.d(TAG, "Cabina sin activar y sin respaldo de identidad")
@@ -175,6 +191,15 @@ object RespaldoIdentidad {
             val token = json.optString("token")
             if (!token.startsWith("MLMOSI_")) {
                 Log.w(TAG, "El respaldo no trae un token valido")
+                return false
+            }
+
+            // Solo ahora, con el respaldo ya leido y verificado, se tira el
+            // almacen ilegible. Hacerlo antes cambiaria una cabina que no se
+            // puede leer por una cabina vacia si el respaldo resultara
+            // inservible -- el mismo problema, pero sin vuelta atras.
+            if (almacenRoto && !MosiSecureStore.descartarAlmacenIlegible(context)) {
+                Log.e(TAG, "No se pudo descartar el almacén ilegible: no se restaura")
                 return false
             }
 
