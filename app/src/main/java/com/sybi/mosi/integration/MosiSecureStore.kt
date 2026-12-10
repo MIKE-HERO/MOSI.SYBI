@@ -39,8 +39,57 @@ object MosiSecureStore {
     private fun <T> withPrefs(context: Context, fallback: T, block: (SharedPreferences) -> T): T = try {
         block(prefs(context))
     } catch (e: Exception) {
-        Log.e(TAG, "No se pudo usar el almacén cifrado: ${e.javaClass.simpleName}")
+        Log.e(TAG, "No se pudo usar el almacén cifrado: ${e.javaClass.simpleName}: ${e.message}")
         fallback
+    }
+
+    /**
+     * Si el almacen cifrado se puede abrir y leer.
+     *
+     * Hace falta porque token() devuelve "" en dos situaciones que no se
+     * parecen en nada: la cabina nunca se activo, o el almacen existe pero ya
+     * no se puede descifrar. Para todo el resto de la app las dos se veian
+     * igual -- "no activada" -- y la segunda acababa mostrando la pantalla de
+     * activacion a una cabina que si estaba dada de alta.
+     *
+     * El almacen se apoya en una llave del Keystore de Android. En los equipos
+     * de las cabinas, Android 7.1.2, esa pieza es fragil: la llave puede dejar
+     * de servir tras un reinicio o una actualizacion del sistema, y entonces
+     * todas las lecturas fallan aunque el archivo siga completo.
+     */
+    fun almacenLegible(context: Context): Boolean = try {
+        prefs(context).getString(KEY_TOKEN, null)
+        true
+    } catch (e: Exception) {
+        Log.e(TAG, "🔒 El almacén cifrado NO es legible: ${e.javaClass.simpleName}: ${e.message}")
+        false
+    }
+
+    /**
+     * Tira el almacen cifrado y su llave maestra para poder crear uno nuevo.
+     *
+     * Solo tiene sentido cuando ya quedo demostrado que no se puede leer: lo
+     * que se borra ahi es ilegible de todas formas. Quien llame a esto debe
+     * tener con que volver a llenarlo -- RespaldoIdentidad -- porque si no,
+     * cambia una cabina ilegible por una cabina vacia, que es lo mismo pero
+     * sin vuelta atras.
+     */
+    fun descartarAlmacenIlegible(context: Context): Boolean = try {
+        val archivo = java.io.File(
+            java.io.File(context.applicationInfo.dataDir, "shared_prefs"),
+            "$FILE_NAME.xml"
+        )
+        val borrado = !archivo.exists() || archivo.delete()
+        val alias = MasterKeys.AES256_GCM_SPEC.keystoreAlias
+        runCatching {
+            java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+                .deleteEntry(alias)
+        }.onFailure { Log.w(TAG, "No se pudo borrar la llave maestra: ${it.javaClass.simpleName}") }
+        Log.w(TAG, "🧹 Almacén cifrado descartado para reconstruirlo (archivo borrado: $borrado)")
+        borrado
+    } catch (e: Exception) {
+        Log.e(TAG, "No se pudo descartar el almacén: ${e.javaClass.simpleName}: ${e.message}")
+        false
     }
 
     fun token(context: Context): String = withPrefs(context, "") { it.getString(KEY_TOKEN, "").orEmpty() }
