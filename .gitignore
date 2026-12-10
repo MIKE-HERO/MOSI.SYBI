@@ -28,3 +28,8 @@ app/release/baselineProfiles/1/app-release.dm
 *.dm
 *.apk
 app/release/app-release.apk
+
+# Datos del keystore de release: nunca al repositorio
+keystore.properties
+*.jks
+*.keystore

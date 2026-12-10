@@ -1,7 +1,29 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android") version "2.0.21"
     id("com.google.devtools.ksp") version "2.0.21-1.0.27"
+}
+
+/*
+  * Firma de release.
+  *
+  * Hasta ahora no habia ninguna, asi que assembleRelease dejaba el APK sin
+  * firmar y cada quien lo firmaba por su cuenta. Eso es lo que hace que una
+  * cabina pierda su activacion: Android solo actualiza por encima cuando la
+  * firma coincide, y si no coincide la unica salida es desinstalar e
+  * instalar, lo que borra el sandbox entero -- token, serie y ajustes de
+  * VideoLoop incluidos.
+  *
+  * Los datos del keystore se leen de keystore.properties, que no va al
+  * repositorio. Si el archivo no esta, la compilacion sigue funcionando
+  * igual que antes y el APK sale sin firmar: esto no rompe a nadie, solo
+  * hace que firmar siempre con la misma llave sea lo facil.
+  */
+val archivoFirma = rootProject.file("keystore.properties")
+val datosFirma = Properties().apply {
+    if (archivoFirma.exists()) archivoFirma.inputStream().use { load(it) }
 }
 
 android {
@@ -12,14 +34,26 @@ android {
         applicationId = "com.sybi.mosi"
         minSdk = 25
         targetSdk = 34
-        versionCode = 63
-        versionName = "1.0.58"
+        versionCode = 64
+        versionName = "1.0.59"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (archivoFirma.exists()) {
+            create("release") {
+                storeFile = rootProject.file(datosFirma.getProperty("storeFile"))
+                storePassword = datosFirma.getProperty("storePassword")
+                keyAlias = datosFirma.getProperty("keyAlias")
+                keyPassword = datosFirma.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

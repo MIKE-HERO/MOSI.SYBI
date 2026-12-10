@@ -1,0 +1,220 @@
+package com.sybi.mosi.integration
+
+import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import android.util.Base64
+import android.util.Log
+import com.sybi.mosi.VideoLoopRemote
+import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+/**
+ * Copia de la identidad de la cabina fuera del sandbox de la app.
+ *
+ * El token de activacion y los ajustes de VideoLoop viven en almacenamiento
+ * privado: EncryptedSharedPreferences el primero, DevicePrefs los segundos. Un
+ * update normal los conserva, pero hay dos caminos que no son un update aunque
+ * lo parezcan, y los dos borran el sandbox entero:
+ *
+ *  - Instalar un APK firmado con otra llave. Android no puede actualizar por
+ *    encima, asi que la unica salida es desinstalar e instalar -- y eso se lleva
+ *    los datos. Es lo que pasa cuando el APK manual sale de otra maquina o de
+ *    otro keystore que el que tiene puesto la cabina.
+ *  - Una reinstalacion forzada con downgrade (forceReinstall), que en builds de
+ *    release tambien limpia los datos.
+ *
+ * En los dos casos la cabina arranca sin token: deja de reportar y hay que ir
+ * fisicamente a reactivarla. Esta clase guarda una copia en almacenamiento
+ * externo -- que sobrevive a la desinstalacion -- y la restaura sola en el
+ * primer arranque despues de una reinstalacion.
+ *
+ * No sustituye a arreglar la firma del APK, que es la causa de raiz. Es la red
+ * para cuando alguien instale el APK equivocado de todas formas.
+ */
+object RespaldoIdentidad {
+
+    private const val TAG = "RespaldoIdentidad"
+
+    // Misma carpeta que usa BackupManager para pacientes y mediciones.
+    private const val CARPETA = "MOSI_Respaldo"
+    private const val ARCHIVO = "identidad.dat"
+    private const val VERSION_FORMATO = 1
+
+    /** Marca en DevicePrefs para no repetir la restauracion en cada arranque. */
+    private const val PREF_RESTAURADO = "identidad_restaurada_v1"
+
+    private const val LARGO_IV = 12
+    private const val TAG_BITS = 128
+
+    private fun archivo(): File =
+        File(Environment.getExternalStorageDirectory(), CARPETA).apply { mkdirs() }
+            .let { File(it, ARCHIVO) }
+
+    /**
+     * Llave derivada del ANDROID_ID del equipo.
+     *
+     * El archivo queda en almacenamiento externo, donde cualquier app con
+     * permiso de lectura puede verlo. Cifrarlo con algo propio del equipo evita
+     * que copiar el archivo a otra cabina sirva de algo: el token solo se puede
+     * leer en la maquina donde se escribio.
+     *
+     * Hay que ser claro sobre su alcance: protege contra la copia del archivo,
+     * no contra alguien con acceso real al equipo, porque el ANDROID_ID se puede
+     * leer desde cualquier app. Es la mejor opcion disponible aqui, porque el
+     * Keystore -- que si seria fuerte -- se borra con la desinstalacion y
+     * entonces el respaldo no serviria para nada.
+     */
+    private fun llave(context: Context): SecretKeySpec {
+        val androidId = runCatching {
+            Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+        }.getOrNull().orEmpty()
+        val semilla = "mosi-identidad-v1|$androidId|${Build.MODEL}"
+        val bytes = MessageDigest.getInstance("SHA-256").digest(semilla.toByteArray())
+        return SecretKeySpec(bytes, "AES")
+    }
+
+    private fun cifrar(context: Context, texto: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, llave(context))
+        val iv = cipher.iv
+        val datos = cipher.doFinal(texto.toByteArray())
+        return Base64.encodeToString(iv + datos, Base64.NO_WRAP)
+    }
+
+    private fun descifrar(context: Context, base64: String): String? = try {
+        val todo = Base64.decode(base64, Base64.NO_WRAP)
+        if (todo.size <= LARGO_IV) null else {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                llave(context),
+                GCMParameterSpec(TAG_BITS, todo, 0, LARGO_IV)
+            )
+            String(cipher.doFinal(todo, LARGO_IV, todo.size - LARGO_IV))
+        }
+    } catch (e: Exception) {
+        // Lo normal cuando el archivo viene de otra cabina: el ANDROID_ID no
+        // coincide y GCM falla la verificacion. No es un error que reportar.
+        Log.w(TAG, "No se pudo descifrar el respaldo de identidad: ${e.javaClass.simpleName}")
+        null
+    }
+
+    /**
+     * Escribe la copia. Se llama cada vez que cambia algo que valga la pena
+     * conservar; es barato y asi el respaldo nunca va por detras.
+     *
+     * Sin token no se escribe nada: un archivo a medias seria peor que ninguno,
+     * porque la restauracion lo daria por bueno y la cabina seguiria sin activar.
+     */
+    fun guardar(context: Context) {
+        try {
+            val token = MosiSecureStore.token(context)
+            if (!token.startsWith("MLMOSI_")) {
+                Log.d(TAG, "Sin token todavia: no se respalda la identidad")
+                return
+            }
+            val prefs = context.getSharedPreferences("DevicePrefs", Context.MODE_PRIVATE)
+            val json = JSONObject()
+                .put("version", VERSION_FORMATO)
+                .put("token", token)
+                .put("serial", MosiSecureStore.serialActivado(context))
+                .put("device_id", MosiSecureStore.deviceId(context))
+                .put("intervalo", MosiSecureStore.intervaloSegundos(context))
+                .put("ruta_telemetria", MosiSecureStore.rutaTelemetria(context))
+                .put("ruta_consulta_actualizacion", MosiSecureStore.rutaConsultaActualizacion(context))
+                .put("ruta_evento_actualizacion", MosiSecureStore.rutaEventoActualizacion(context))
+                .put("videoloop_host", prefs.getString(VideoLoopRemote.PREF_VIDEOLOOP_HOST, "").orEmpty())
+                .put("videoloop_port", prefs.getInt(VideoLoopRemote.PREF_VIDEOLOOP_PORT, 0))
+                .put("videoloop_key", prefs.getString(VideoLoopRemote.PREF_VIDEOLOOP_KEY, "").orEmpty())
+                .put(
+                    "videoloop_mute",
+                    prefs.getBoolean(VideoLoopRemote.PREF_VIDEOLOOP_MEASUREMENT_MUTE, true)
+                )
+            archivo().writeText(cifrar(context, json.toString()))
+            Log.d(TAG, "💾 Identidad respaldada en ${archivo().absolutePath}")
+        } catch (e: Exception) {
+            // Nunca debe tumbar la app ni interrumpir una activacion: perder el
+            // respaldo es malo, pero no poder activar la cabina es peor.
+            Log.e(TAG, "No se pudo respaldar la identidad: ${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+
+    /**
+     * Restaura la identidad si la cabina arranca sin token y hay respaldo.
+     *
+     * Solo una vez por instalacion, marcado en DevicePrefs. Sin ese freno, una
+     * cabina a la que el servidor le revoco el token volveria a restaurarlo en
+     * cada arranque: el latido daria 401, borraria la activacion, y el siguiente
+     * arranque la pondria de vuelta. Un lazo que nadie entenderia mirando el
+     * panel.
+     *
+     * @return true si restauro algo.
+     */
+    fun restaurarSiHaceFalta(context: Context): Boolean {
+        try {
+            val prefs = context.getSharedPreferences("DevicePrefs", Context.MODE_PRIVATE)
+            if (prefs.getBoolean(PREF_RESTAURADO, false)) return false
+            if (MosiSecureStore.estaActivado(context)) {
+                // Ya viene activada: el update conservo los datos. Se marca para
+                // no volver a mirar el archivo en cada arranque.
+                prefs.edit().putBoolean(PREF_RESTAURADO, true).apply()
+                return false
+            }
+            val file = archivo()
+            if (!file.exists()) {
+                Log.d(TAG, "Cabina sin activar y sin respaldo de identidad")
+                return false
+            }
+            val json = descifrar(context, file.readText())?.let { JSONObject(it) } ?: return false
+            val token = json.optString("token")
+            if (!token.startsWith("MLMOSI_")) {
+                Log.w(TAG, "El respaldo no trae un token valido")
+                return false
+            }
+
+            MosiSecureStore.guardarActivacion(
+                context = context,
+                token = token,
+                serial = json.optString("serial"),
+                intervaloSegundos = json.optLong("intervalo", 120L),
+                rutaTelemetria = json.optString("ruta_telemetria", "/api/mosi_telemetria.php"),
+                rutaConsultaActualizacion = json.optString(
+                    "ruta_consulta_actualizacion", "/api/mosi_actualizacion_consultar.php"
+                ),
+                rutaEventoActualizacion = json.optString(
+                    "ruta_evento_actualizacion", "/api/mosi_actualizacion_evento.php"
+                )
+            )
+
+            val editor = prefs.edit()
+            json.optString("videoloop_host").takeIf { it.isNotBlank() }?.let {
+                editor.putString(VideoLoopRemote.PREF_VIDEOLOOP_HOST, it)
+            }
+            json.optInt("videoloop_port", 0).takeIf { it > 0 }?.let {
+                editor.putInt(VideoLoopRemote.PREF_VIDEOLOOP_PORT, it)
+            }
+            json.optString("videoloop_key").takeIf { it.isNotBlank() }?.let {
+                editor.putString(VideoLoopRemote.PREF_VIDEOLOOP_KEY, it)
+            }
+            if (json.has("videoloop_mute")) {
+                editor.putBoolean(
+                    VideoLoopRemote.PREF_VIDEOLOOP_MEASUREMENT_MUTE,
+                    json.optBoolean("videoloop_mute", true)
+                )
+            }
+            editor.putBoolean(PREF_RESTAURADO, true).apply()
+
+            Log.i(TAG, "♻️ Identidad restaurada desde el respaldo: serie ${json.optString("serial")}")
+            return true
+        } catch (e: Exception) {
+            Log.e(TAG, "No se pudo restaurar la identidad: ${e.javaClass.simpleName}: ${e.message}")
+            return false
+        }
+    }
+}

@@ -73,6 +73,13 @@ class MosiApp : Application() {
         // y al estar en MainActivity. Nunca busca actualizaciones desde Application ni fuera de MainActivity.
         com.sybi.mosi.updater.UpdateScheduler.programarVentanasDiarias(this)
 
+        // Si la cabina viene de una reinstalacion -- APK firmado con otra llave, o
+        // un downgrade forzado -- el sandbox se borro y con el el token. Esto lo
+        // devuelve desde la copia en almacenamiento externo antes de que nada mas
+        // pregunte si esta activada; en particular antes del latido, que si no se
+        // programaria creyendo que no hay cabina.
+        com.sybi.mosi.integration.RespaldoIdentidad.restaurarSiHaceFalta(this)
+
         // Latido periodico de respaldo. La cadena normal se rompe para siempre si el
         // servidor contesta 401/403, y en una cabina desatendida nadie vuelve a la
         // pantalla principal a reactivarla. Esto le pone un suelo de 15 minutos que no
