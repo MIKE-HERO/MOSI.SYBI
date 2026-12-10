@@ -6,6 +6,7 @@ import com.sybi.mosi.helpers.FaceBiometricsCache
 import com.sybi.mosi.helpers.LocaleHelper
 import com.sybi.mosi.integration.MedicionesSyncWorker
 import com.sybi.mosi.integration.MosiStartupReporter
+import com.sybi.mosi.integration.MosiOrdenesPoller
 import com.sybi.mosi.integration.MosiTelemetryWorker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +54,11 @@ class MosiApp : Application() {
         MosiTelemetryWorker.schedule(this)
         MedicionesSyncWorker.schedule(this, 20L)
         MosiStartupReporter.reportInstalledUpdate(this)
+
+        // El sondeo de ordenes del panel. No es un Worker a proposito: el
+        // periodo minimo de WorkManager son 15 minutos, y aqui hacen falta 30
+        // segundos para que el tecnico no se quede mirando la pantalla.
+        MosiOrdenesPoller.iniciar(this)
 
         // Autorizar la tarea bloqueada, que es lo que deja INICIO y RECIENTES
         // inactivos de verdad. Sin esto solo se pueden ocultar.
