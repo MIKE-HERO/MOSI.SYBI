@@ -390,6 +390,9 @@ class SerialService : Service() {
             if (openPortInternalSimple(alturaPesoPortPath, SerialBaudConfig.get(prefs, "device_altura_peso"))) {
                 activePorts.add(alturaPesoPortPath)
                 Log.i(TAG, "✅ Puerto abierto para Altura/Peso: $alturaPesoPortPath")
+                openOutStreams[alturaPesoPortPath]?.let { out ->
+                    hwFatHelper.sendStopMeasureCommand(out, alturaPesoPortPath)
+                }
             }
         }
         sendConnectionStatus()
@@ -586,13 +589,6 @@ class SerialService : Service() {
 
                     if (bytesRead > 0) {
                         val receivedData = buffer.copyOf(bytesRead)
-
-                        // Notificar pisada inmediata si es el puerto de la báscula
-                        if (portPath == alturaPesoPortPath) {
-                            val stepIntent = Intent("ACTION_SCALE_STEP")
-                            stepIntent.putExtra("port", portPath)
-                            LocalBroadcastManager.getInstance(this).sendBroadcast(stepIntent)
-                        }
 
                         // Enviar datos crudos al monitor
                         val rawIntent = Intent("SERIAL_RAW_DATA")

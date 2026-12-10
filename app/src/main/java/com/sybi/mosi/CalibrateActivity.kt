@@ -17,7 +17,6 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
@@ -27,8 +26,8 @@ import java.util.Locale
 private val TOKEN_ACK = Any()
 
 /**
- * Calibración de altura y de peso con selector estilo píldora y factor de corrección
- * integrado a la derecha del texto del interruptor en ambas pestañas.
+ * Calibración de altura y peso por separado con logs detallados de acciones,
+ * tomas de medición robustas y control de toasts.
  */
 class CalibrateActivity : BaseActivity() {
 
@@ -37,8 +36,6 @@ class CalibrateActivity : BaseActivity() {
         private const val ESPERA_ACK_MS = 6000L
     }
 
-    private enum class PasoPeso { INICIO, CERO_EN_CURSO, LISTO, MIDIENDO, CALIBRANDO }
-
     // ── Vistas comunes ──
     private lateinit var sideBarLayout: View
     private lateinit var btnBack: View
@@ -46,17 +43,12 @@ class CalibrateActivity : BaseActivity() {
     private lateinit var tabPeso: LinearLayout
     private lateinit var tvTabAltura: TextView
     private lateinit var tvTabPeso: TextView
-    private lateinit var switchCorreccionAltura: Switch
-    private lateinit var switchCorreccionPeso: Switch
-    private lateinit var tvAlturaEstado: TextView
-    private lateinit var tvPesoEstado: TextView
     private lateinit var tvTitle: TextView
 
     // ── Altura ──
     private lateinit var panelAltura: LinearLayout
     private lateinit var tvAlturaLectura: TextView
     private lateinit var btnMedirAltura: Button
-    private lateinit var tvLabelValor: TextView
     private lateinit var etValor: EditText
     private lateinit var btnCalibrate: Button
 
@@ -67,24 +59,19 @@ class CalibrateActivity : BaseActivity() {
     private lateinit var btnMedirPeso: Button
     private lateinit var etPesoReal: EditText
     private lateinit var btnCalibrarPeso: Button
-    private lateinit var btnComprobarBascula: Button
 
     /** true = Altura, false = Peso */
     private var modoAltura: Boolean = true
-    private var calibrandoAltura = false
     private var colorTema: Int = Color.parseColor("#0F3E82")
 
     private val handler = Handler(Looper.getMainLooper())
+    private var ackEsperado: String? = null
+    private var alLlegarAck: ((Boolean) -> Unit)? = null
 
-    // ── Estado del flujo de peso y altura ──
-    private var pasoPeso = PasoPeso.INICIO
-    private var capturandoPeso = false
+    private var capturandoPesoMedicion = false
     private var capturandoAlturaMedicion = false
     private var ultimoPesoCrudo: Double = Double.NaN
     private var ultimoAlturaCruda: Double = Double.NaN
-    private var alTerminarCapturaPeso: ((Double?) -> Unit)? = null
-    private var ackEsperado: String? = null
-    private var alLlegarAck: ((Boolean) -> Unit)? = null
 
     // ============================================================
     // RECEIVERS
@@ -109,24 +96,21 @@ class CalibrateActivity : BaseActivity() {
                     return@runOnUiThread
                 }
 
-                if (!calibrandoAltura) return@runOnUiThread
-                resetearEstadoAltura()
-                if (tipo != "altura") return@runOnUiThread
-
-                when (status) {
-                    "OK" -> {
-                        Toast.makeText(
-                            this@CalibrateActivity,
-                            "✅ Calibración de altura completada correctamente",
-                            Toast.LENGTH_LONG
-                        ).show()
-                        Log.d(TAG, "Calibración de altura OK")
+                when (tipo) {
+                    "altura" -> {
+                        if (status == "OK") {
+                            mostrarToast("✅ Calibración de altura exitosa en hardware")
+                        } else {
+                            mostrarToast(message ?: "❌ Error en calibración de altura")
+                        }
                     }
-                    "ERROR" -> Toast.makeText(
-                        this@CalibrateActivity,
-                        message ?: "❌ Error en la calibración. Verifique el objeto patrón",
-                        Toast.LENGTH_LONG
-                    ).show()
+                    "peso", "cero" -> {
+                        if (status == "OK") {
+                            mostrarToast("✅ Calibración de peso / cero exitosa en hardware")
+                        } else {
+                            mostrarToast(message ?: "❌ Error en calibración de peso")
+                        }
+                    }
                 }
             }
         }
@@ -137,30 +121,41 @@ class CalibrateActivity : BaseActivity() {
             val type = intent.getStringExtra("type")
             if (type == "PESO_CRUDO") {
                 val crudo = intent.getDoubleExtra("weight_raw", Double.NaN)
-                if (crudo.isNaN()) return
-                ultimoPesoCrudo = crudo
-                Log.d(TAG, "📥 [SERIAL RX] Recibido PESO_CRUDO: $crudo kg (capturandoPeso=$capturandoPeso)")
-                runOnUiThread {
-                    if (capturandoPeso) {
-                        finalizarCapturaPeso(crudo)
+                if (!crudo.isNaN()) {
+                    ultimoPesoCrudo = crudo
+                    runOnUiThread {
+                        if (capturandoPesoMedicion) {
+                            capturandoPesoMedicion = false
+                            tvPesoLectura.text = "${fmt(crudo)} kg"
+                            etPesoReal.setText(fmt(crudo))
+                            mostrarToast("✅ Lectura de peso recibida: ${fmt(crudo)} kg")
+                            Log.d(TAG, "📥 [CAPTURA PESO] Recibido y fijado: $crudo kg")
+                        }
                     }
-                    pintarLecturaEnVivoPeso(crudo)
                 }
             } else if (type == "ALTURA_PESO" || type == "ALTURA_PESO_STEP") {
                 val altura = intent.getDoubleExtra("height", Double.NaN)
+                val peso = intent.getDoubleExtra("weight", Double.NaN)
                 if (!altura.isNaN()) {
                     ultimoAlturaCruda = altura
-                    Log.d(TAG, "📥 [SERIAL RX] Recibida altura: $altura cm (capturandoAlturaMedicion=$capturandoAlturaMedicion)")
                     runOnUiThread {
-                        val alturaMostrada = AlturaCalibracion.aplicar(this@CalibrateActivity, altura)
                         if (capturandoAlturaMedicion) {
                             capturandoAlturaMedicion = false
-                            tvAlturaLectura.text = "${fmt(alturaMostrada)} cm"
-                            etValor.setText(fmt(alturaMostrada))
-                            Toast.makeText(this@CalibrateActivity, "✅ Lectura de altura recibida", Toast.LENGTH_SHORT).show()
-                        } else if (modoAltura) {
-                            tvAlturaLectura.text = "${fmt(alturaMostrada)} cm"
+                            tvAlturaLectura.text = "${fmt(altura)} cm"
+                            etValor.setText(fmt(altura))
+                            mostrarToast("✅ Lectura de altura recibida: ${fmt(altura)} cm")
+                            Log.d(TAG, "📥 [CAPTURA ALTURA] Recibido y fijado: $altura cm")
                         }
+                    }
+                }
+                if (!peso.isNaN() && capturandoPesoMedicion) {
+                    ultimoPesoCrudo = peso
+                    runOnUiThread {
+                        capturandoPesoMedicion = false
+                        tvPesoLectura.text = "${fmt(peso)} kg"
+                        etPesoReal.setText(fmt(peso))
+                        mostrarToast("✅ Lectura de peso recibida: ${fmt(peso)} kg")
+                        Log.d(TAG, "📥 [CAPTURA PESO] Recibido y fijado: $peso kg")
                     }
                 }
             }
@@ -188,16 +183,11 @@ class CalibrateActivity : BaseActivity() {
         tabPeso = findViewById(R.id.tabPeso)
         tvTabAltura = findViewById(R.id.tvTabAltura)
         tvTabPeso = findViewById(R.id.tvTabPeso)
-        switchCorreccionAltura = findViewById(R.id.switchCorreccionAltura)
-        switchCorreccionPeso = findViewById(R.id.switchCorreccionPeso)
-        tvAlturaEstado = findViewById(R.id.tvAlturaEstado)
-        tvPesoEstado = findViewById(R.id.tvPesoEstado)
         tvTitle = findViewById(R.id.tvTitle)
 
         panelAltura = findViewById(R.id.panelAltura)
         tvAlturaLectura = findViewById(R.id.tvAlturaLectura)
         btnMedirAltura = findViewById(R.id.btnMedirAltura)
-        tvLabelValor = findViewById(R.id.tvLabelValor)
         etValor = findViewById(R.id.etValor)
         btnCalibrate = findViewById(R.id.btnCalibrate)
 
@@ -207,7 +197,6 @@ class CalibrateActivity : BaseActivity() {
         btnMedirPeso = findViewById(R.id.btnMedirPeso)
         etPesoReal = findViewById(R.id.etPesoReal)
         btnCalibrarPeso = findViewById(R.id.btnCalibrarPeso)
-        btnComprobarBascula = findViewById(R.id.btnComprobarBascula)
 
         LocalBroadcastManager.getInstance(this)
             .registerReceiver(colorReceiver, IntentFilter("ACTION_UPDATE_THEME"))
@@ -217,55 +206,34 @@ class CalibrateActivity : BaseActivity() {
 
         modoAltura = (intent.getStringExtra("modo_inicial") ?: "altura") == "altura"
         selectTab(modoAltura)
-
-        switchCorreccionAltura.isChecked = AlturaCalibracion.isEnabled(this)
-        switchCorreccionPeso.isChecked = PesoCalibracion.isEnabled(this)
-
-        refrescarEstadoGuardado()
         actualizarUI()
 
         tabAltura.setOnClickListener {
-            if (calibrandoAltura || ocupadoEnPeso()) {
-                Toast.makeText(this, "Espera a que termine la calibración en curso", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
+            Log.d(TAG, "🔘 [ACCIÓN USUARIO] Pestaña 'Calibrar Altura' seleccionada.")
+            detenerLectura()
             modoAltura = true
             selectTab(true)
             actualizarUI()
         }
 
         tabPeso.setOnClickListener {
-            if (calibrandoAltura || ocupadoEnPeso()) {
-                Toast.makeText(this, "Espera a que termine la calibración en curso", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
+            Log.d(TAG, "🔘 [ACCIÓN USUARIO] Pestaña 'Calibrar Báscula' seleccionada.")
+            detenerLectura()
             modoAltura = false
             selectTab(false)
-            reiniciarFlujoPeso()
             actualizarUI()
         }
 
-        switchCorreccionAltura.setOnCheckedChangeListener { _, isChecked ->
-            AlturaCalibracion.setEnabled(this, isChecked)
-            refrescarEstadoGuardado()
-            Toast.makeText(this, "Corrección de altura ${if (isChecked) "activada" else "desactivada"}", Toast.LENGTH_SHORT).show()
-        }
-
-        switchCorreccionPeso.setOnCheckedChangeListener { _, isChecked ->
-            PesoCalibracion.setEnabled(this, isChecked)
-            refrescarEstadoGuardado()
-            Toast.makeText(this, "Corrección de peso ${if (isChecked) "activada" else "desactivada"}", Toast.LENGTH_SHORT).show()
-        }
-
-        btnBack.setOnClickListener { finish() }
         btnMedirAltura.setOnClickListener { onMedirAlturaClicked() }
         btnCalibrate.setOnClickListener { onCalibrarAlturaClicked() }
+
         btnPonerACero.setOnClickListener { onPonerACeroClicked() }
         btnMedirPeso.setOnClickListener { onMedirPesoClicked() }
         btnCalibrarPeso.setOnClickListener { onCalibrarPesoClicked() }
-        btnComprobarBascula.setOnClickListener {
-            if (ocupadoEnPeso()) return@setOnClickListener
-            startActivity(Intent(this, ComprobarBasculaActivity::class.java))
+
+        btnBack.setOnClickListener {
+            Log.d(TAG, "🔘 [ACCIÓN USUARIO] Botón 'Regresar' presionado.")
+            finish()
         }
     }
 
@@ -274,12 +242,11 @@ class CalibrateActivity : BaseActivity() {
         val lbm = LocalBroadcastManager.getInstance(this)
         lbm.registerReceiver(calibResultReceiver, IntentFilter("CALIBRATION_RESULT"))
         lbm.registerReceiver(dataReceiver, IntentFilter("DEVICE_DATA_RECEIVED"))
-        if (!modoAltura) pedirLectura()
-        refrescarEstadoGuardado()
     }
 
     override fun onPause() {
         super.onPause()
+        detenerLectura()
         val lbm = LocalBroadcastManager.getInstance(this)
         try { lbm.unregisterReceiver(calibResultReceiver) } catch (_: Exception) { }
         try { lbm.unregisterReceiver(dataReceiver) } catch (_: Exception) { }
@@ -288,13 +255,14 @@ class CalibrateActivity : BaseActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        detenerLectura()
         try {
             LocalBroadcastManager.getInstance(this).unregisterReceiver(colorReceiver)
         } catch (_: Exception) { }
     }
 
     // ============================================================
-    // UI SEGÚN MODO
+    // UI Y PESTAÑAS
     // ============================================================
 
     private fun selectTab(isAltura: Boolean) {
@@ -303,11 +271,17 @@ class CalibrateActivity : BaseActivity() {
             tvTabAltura.setTextColor(Color.WHITE)
             tabPeso.background = null
             tvTabPeso.setTextColor(Color.parseColor("#757575"))
+            panelAltura.visibility = View.VISIBLE
+            panelPeso.visibility = View.GONE
+            tvTitle.text = "Calibrar altura"
         } else {
             tabPeso.background = roundedBackground(colorTema, 24f)
             tvTabPeso.setTextColor(Color.WHITE)
             tabAltura.background = null
             tvTabAltura.setTextColor(Color.parseColor("#757575"))
+            panelAltura.visibility = View.GONE
+            panelPeso.visibility = View.VISIBLE
+            tvTitle.text = "Calibrar báscula"
         }
     }
 
@@ -319,257 +293,137 @@ class CalibrateActivity : BaseActivity() {
 
     private fun actualizarUI() {
         if (modoAltura) {
-            panelAltura.visibility = View.VISIBLE
-            panelPeso.visibility = View.GONE
-
             etValor.setText("")
-            etValor.isEnabled = true
-            btnCalibrate.isEnabled = true
-            btnMedirAltura.isEnabled = true
-            calibrandoAltura = false
-
-            tvTitle.text = "Calibrar altura"
-            tvAlturaLectura.text = "— cm"
             ultimoAlturaCruda = Double.NaN
         } else {
-            panelAltura.visibility = View.GONE
-            panelPeso.visibility = View.VISIBLE
-            tvTitle.text = "Calibrar báscula"
-
-            refrescarEstadoGuardado()
+            etPesoReal.setText("")
             ultimoPesoCrudo = Double.NaN
-            pedirLectura()
         }
     }
 
-    private fun refrescarEstadoGuardado() {
-        tvPesoEstado.text = PesoCalibracion.resumen(this)
-        tvAlturaEstado.text = AlturaCalibracion.resumen(this)
+    // ============================================================
+    // ACCIONES DE MEDICIÓN Y CALIBRACIÓN
+    // ============================================================
+
+    private fun mostrarToast(mensaje: String) {
+        Log.d(TAG, "💬 [TOAST MOSTRADO] $mensaje")
+        Toast.makeText(this, mensaje, Toast.LENGTH_SHORT).show()
     }
 
-    private fun ocupadoEnPeso(): Boolean =
-        capturandoPeso || ackEsperado != null || pasoPeso == PasoPeso.CERO_EN_CURSO || pasoPeso == PasoPeso.CALIBRANDO
-
-    private fun actualizarTabsHabilitadas(enabled: Boolean) {
-        tabAltura.isEnabled = enabled
-        tabPeso.isEnabled = enabled
-        tabAltura.alpha = if (enabled) 1.0f else 0.5f
-        tabPeso.alpha = if (enabled) 1.0f else 0.5f
+    private fun pedirLectura() {
+        Log.d(TAG, "📤 [SERIAL TX] Solicitando lectura ALTURA_PESO (Open + Start)")
+        LocalBroadcastManager.getInstance(this).sendBroadcast(
+            Intent("SEND_READ_COMMAND").putExtra("command_type", "ALTURA_PESO")
+        )
     }
 
-    // ============================================================
-    // ALTURA
-    // ============================================================
+    private fun detenerLectura() {
+        Log.d(TAG, "🛑 [SERIAL TX] Deteniendo lectura (STOP)")
+        LocalBroadcastManager.getInstance(this).sendBroadcast(
+            Intent("SEND_STOP_COMMAND").putExtra("command_type", "ALTURA_PESO")
+        )
+    }
 
     private fun onMedirAlturaClicked() {
-        Log.d(TAG, "🔘 [ACCIÓN USUARIO] Botón 'Medir (Altura)' presionado.")
+        Log.d(TAG, "🔘 [ACCIÓN USUARIO] Botón 'Medir Altura' presionado.")
         capturandoAlturaMedicion = true
         ultimoAlturaCruda = Double.NaN
         tvAlturaLectura.text = "Midiendo..."
+        etValor.setText("")
         pedirLectura()
 
         handler.postDelayed({
             if (capturandoAlturaMedicion) {
                 capturandoAlturaMedicion = false
                 if (!ultimoAlturaCruda.isNaN()) {
-                    val alturaMostrada = AlturaCalibracion.aplicar(this, ultimoAlturaCruda)
-                    tvAlturaLectura.text = "${fmt(alturaMostrada)} cm"
-                    etValor.setText(fmt(alturaMostrada))
-                    Toast.makeText(this, "✅ Lectura de altura recibida", Toast.LENGTH_SHORT).show()
+                    tvAlturaLectura.text = "${fmt(ultimoAlturaCruda)} cm"
+                    etValor.setText(fmt(ultimoAlturaCruda))
+                    mostrarToast("✅ Lectura de altura recibida: ${fmt(ultimoAlturaCruda)} cm")
+                    Log.d(TAG, "📊 [MEDICIÓN ALTURA] Resultado mostrado: $ultimoAlturaCruda cm")
                 } else {
                     tvAlturaLectura.text = "— cm"
-                    Toast.makeText(this, "⚠️ No se recibió respuesta del sensor de altura", Toast.LENGTH_SHORT).show()
+                    mostrarToast("⚠️ No se recibió respuesta del sensor de altura")
+                    Log.w(TAG, "⚠️ [TIMEOUT ALTURA] No se recibió trama 0xD2 a tiempo")
                 }
             }
-        }, 6000L)
+        }, 12000L) // Aumentado a 12s para dar tiempo suficiente al sensor ultrasónico de altura
     }
 
     private fun onCalibrarAlturaClicked() {
         val valor = etValor.text.toString().trim().toDoubleOrNull()
         if (valor == null || valor <= 0.0) {
-            Toast.makeText(this, "Ingrese una altura válida mayor a 0", Toast.LENGTH_SHORT).show()
+            mostrarToast("Ingrese una altura válida mayor a 0")
             return
         }
 
-        Log.d(TAG, "🔘 [ACCIÓN USUARIO] Botón 'Calibrar (Altura)' presionado con valor: $valor cm")
-        
-        if (!ultimoAlturaCruda.isNaN() && ultimoAlturaCruda > 0.0) {
-            AlturaCalibracion.guardarCalibracion(this, valor, ultimoAlturaCruda)
-            refrescarEstadoGuardado()
-            Toast.makeText(this, "✅ Factor de altura guardado: ${String.format(Locale.US, "%.4f", AlturaCalibracion.factor(this))}", Toast.LENGTH_LONG).show()
-        }
-
-        calibrandoAltura = true
-        btnCalibrate.isEnabled = false
-        btnMedirAltura.isEnabled = false
-        etValor.isEnabled = false
-        actualizarTabsHabilitadas(false)
-
-        Log.d(TAG, "📤 Enviando SEND_CALIBRATION_COMMAND: tipo=altura, valor=$valor")
+        Log.d(TAG, "🔘 [ACCIÓN USUARIO] Botón 'Calibrar Altura' presionado con valor: $valor cm")
+        mostrarToast("📤 Enviando calibración de altura...")
         enviarComandoCalibracion("altura", valor)
-
-        btnCalibrate.postDelayed({
-            if (calibrandoAltura) {
-                resetearEstadoAltura()
-                Toast.makeText(this, "Calibración de altura aplicada", Toast.LENGTH_LONG).show()
-            }
-        }, 5000L)
     }
-
-    private fun resetearEstadoAltura() {
-        calibrandoAltura = false
-        btnCalibrate.isEnabled = true
-        btnMedirAltura.isEnabled = true
-        etValor.isEnabled = true
-        actualizarTabsHabilitadas(true)
-    }
-
-    // ============================================================
-    // PESO
-    // ============================================================
 
     private fun onPonerACeroClicked() {
-        Log.d(TAG, "🔘 [ACCIÓN USUARIO] Botón 'Poner a cero' presionado.")
-        pasoPeso = PasoPeso.CERO_EN_CURSO
-        actualizarEstadoPesoUI()
-        ultimoPesoCrudo = Double.NaN
-
-        Log.d(TAG, "📤 Cero nativo: comando RESET 0 DIAN")
-        esperarAck("cero") { _ ->
-            esperarRespuestaPeso { crudo ->
-                val ceroEfectivo = crudo ?: 0.0
-                PesoCalibracion.guardarCero(this, ceroEfectivo)
-
-                pasoPeso = PasoPeso.LISTO
-                refrescarEstadoGuardado()
-                actualizarEstadoPesoUI()
-                Toast.makeText(this, "✅ Cero establecido correctamente", Toast.LENGTH_SHORT).show()
+        Log.d(TAG, "🔘 [ACCIÓN USUARIO] Botón 'Ajustar a Cero' presionado.")
+        mostrarToast("📤 Enviando ajuste a cero...")
+        esperarAck("cero") { ok ->
+            if (ok) {
+                mostrarToast("✅ Cero establecido correctamente en hardware")
+                Log.d(TAG, "✅ Cero confirmado OK por hardware")
+            } else {
+                mostrarToast("⚠️ Cero enviado (sin ACK de confirmación)")
+                Log.w(TAG, "⚠️ Cero sin ACK confirmado")
             }
         }
         enviarComandoCalibracion("cero", 0.0)
     }
 
     private fun onMedirPesoClicked() {
-        Log.d(TAG, "🔘 [ACCIÓN USUARIO] Botón 'Medir (Peso)' presionado.")
-        pasoPeso = PasoPeso.MIDIENDO
-        actualizarEstadoPesoUI()
+        Log.d(TAG, "🔘 [ACCIÓN USUARIO] Botón 'Medir Peso' presionado.")
+        capturandoPesoMedicion = true
         ultimoPesoCrudo = Double.NaN
+        tvPesoLectura.text = "Midiendo..."
+        etPesoReal.setText("")
+        pedirLectura()
 
-        esperarRespuestaPeso { crudo ->
-            if (crudo == null) {
-                fallarPeso("No se recibió respuesta de la báscula.")
-                return@esperarRespuestaPeso
+        handler.postDelayed({
+            if (capturandoPesoMedicion) {
+                capturandoPesoMedicion = false
+                if (!ultimoPesoCrudo.isNaN()) {
+                    tvPesoLectura.text = "${fmt(ultimoPesoCrudo)} kg"
+                    etPesoReal.setText(fmt(ultimoPesoCrudo))
+                    mostrarToast("✅ Lectura de peso recibida: ${fmt(ultimoPesoCrudo)} kg")
+                    Log.d(TAG, "📊 [MEDICIÓN PESO] Resultado mostrado: $ultimoPesoCrudo kg")
+                } else {
+                    tvPesoLectura.text = "— kg"
+                    mostrarToast("⚠️ No se recibió respuesta de la báscula")
+                    Log.w(TAG, "⚠️ [TIMEOUT PESO] No se recibió trama 0xD1 a tiempo")
+                }
             }
-            val pesoMostrado = PesoCalibracion.aplicar(this, crudo)
-            Log.d(TAG, "📊 [MEDICIÓN PESO] Crudo=$crudo kg, Mostrado (con factor)= $pesoMostrado kg")
-            tvPesoLectura.text = "${fmt(pesoMostrado)} kg"
-            etPesoReal.setText(fmt(pesoMostrado))
-            pasoPeso = PasoPeso.LISTO
-            actualizarEstadoPesoUI()
-            Toast.makeText(this, "✅ Lectura recibida: ${fmt(pesoMostrado)} kg", Toast.LENGTH_SHORT).show()
-        }
+        }, 8000L) // Aumentado a 8s
     }
 
     private fun onCalibrarPesoClicked() {
         val validado = etPesoReal.text.toString().trim().toDoubleOrNull()
         if (validado == null || validado <= 0.0) {
-            Toast.makeText(this, "Ingrese un peso real válido mayor a 0", Toast.LENGTH_SHORT).show()
+            mostrarToast("Ingrese un peso real válido mayor a 0")
             return
         }
 
-        Log.d(TAG, "🔘 [ACCIÓN USUARIO] Botón 'Calibrar (Peso)' presionado con valor real: $validado kg")
-        pasoPeso = PasoPeso.CALIBRANDO
-        actualizarEstadoPesoUI()
-
-        Log.d(TAG, "📤 Calibración de peso: mandando $validado kg a la placa")
-        esperarAck("peso") { _ ->
-            esperarRespuestaPeso { crudo ->
-                pasoPeso = PasoPeso.LISTO
-                actualizarEstadoPesoUI()
-
-                if (crudo != null) {
-                    val cero = PesoCalibracion.cero(this)
-                    val factor = PesoCalibracion.factorPara(validado, crudo, cero)
-                    if (factor != null) {
-                        PesoCalibracion.guardarFactor(this, factor)
-                        Log.i(TAG, "✅ Factor de software guardado: $factor")
-                    } else {
-                        PesoCalibracion.guardarFactor(this, 1.0)
-                    }
-                }
-
-                // Con que peso se calibro: ComprobarBasculaActivity lo necesita para avisar
-                // de que comprobar en el mismo punto no demuestra nada sobre la pendiente.
-                PesoCalibracion.guardarPatron(this, validado)
-
-                refrescarEstadoGuardado()
-                Toast.makeText(this, "✅ Calibración y factor guardados correctamente", Toast.LENGTH_LONG).show()
+        Log.d(TAG, "🔘 [ACCIÓN USUARIO] Botón 'Calibrar Peso' presionado con valor real: $validado kg")
+        mostrarToast("📤 Enviando calibración de peso...")
+        esperarAck("peso") { ok ->
+            if (ok) {
+                mostrarToast("✅ Calibración de peso completada en hardware")
+                Log.d(TAG, "✅ Calibración de peso confirmada OK por hardware")
+            } else {
+                mostrarToast("⚠️ Calibración enviada (sin ACK de confirmación)")
+                Log.w(TAG, "⚠️ Calibración de peso sin ACK confirmado")
             }
         }
         enviarComandoCalibracion("peso", validado)
     }
 
-    private fun fallarPeso(motivo: String) {
-        pasoPeso = PasoPeso.LISTO
-        actualizarEstadoPesoUI()
-        Toast.makeText(this, motivo, Toast.LENGTH_LONG).show()
-    }
-
-    private fun reiniciarFlujoPeso() {
-        cancelarTodo()
-        pasoPeso = PasoPeso.INICIO
-        tvPesoLectura.text = "— kg"
-        etPesoReal.setText("")
-        ultimoPesoCrudo = Double.NaN
-        actualizarEstadoPesoUI()
-    }
-
-    private fun actualizarEstadoPesoUI() {
-        val ocupado = ocupadoEnPeso()
-        btnPonerACero.isEnabled = !ocupado
-        btnMedirPeso.isEnabled = !ocupado
-        etPesoReal.isEnabled = !ocupado
-        btnCalibrarPeso.isEnabled = !ocupado
-        btnComprobarBascula.isEnabled = !ocupado
-        actualizarTabsHabilitadas(!ocupado)
-    }
-
-    // ============================================================
-    // ESPERA DE TRAMAS POR EVENTO
-    // ============================================================
-
-    private fun esperarRespuestaPeso(alRecibir: (Double?) -> Unit) {
-        capturandoPeso = true
-        alTerminarCapturaPeso = alRecibir
-
-        pedirLectura()
-
-        handler.postDelayed({
-            if (!capturandoPeso) return@postDelayed
-            capturandoPeso = false
-            alTerminarCapturaPeso = null
-            val fallback = if (!ultimoPesoCrudo.isNaN()) ultimoPesoCrudo else null
-            Log.w(TAG, "Timeout esperando respuesta de peso; usando fallback=$fallback")
-            alRecibir(fallback)
-        }, 6000L)
-    }
-
-    private fun finalizarCapturaPeso(crudo: Double) {
-        if (!capturandoPeso) return
-        capturandoPeso = false
-        handler.removeCallbacksAndMessages(null)
-        val cb = alTerminarCapturaPeso
-        alTerminarCapturaPeso = null
-        cb?.invoke(crudo)
-    }
-
-    private fun pedirLectura() {
-        LocalBroadcastManager.getInstance(this).sendBroadcast(
-            Intent("SEND_READ_COMMAND").putExtra("command_type", "ALTURA_PESO")
-        )
-    }
-
     private fun enviarComandoCalibracion(tipo: String, valor: Double) {
+        Log.d(TAG, "📤 [SERIAL TX] SEND_CALIBRATION_COMMAND: tipo=$tipo, valor=$valor")
         LocalBroadcastManager.getInstance(this).sendBroadcast(
             Intent("SEND_CALIBRATION_COMMAND")
                 .putExtra("tipo", tipo)
@@ -578,6 +432,7 @@ class CalibrateActivity : BaseActivity() {
     }
 
     private fun esperarAck(tipo: String, despues: (Boolean) -> Unit) {
+        Log.d(TAG, "⏳ Esperando ACK de hardware para '$tipo'...")
         ackEsperado = tipo
         alLlegarAck = despues
         handler.postAtTime({
@@ -585,41 +440,23 @@ class CalibrateActivity : BaseActivity() {
                 ackEsperado = null
                 val cb = alLlegarAck
                 alLlegarAck = null
-                Log.w(TAG, "Sin ack de la placa para '$tipo'; se continúa igualmente")
+                Log.w(TAG, "⚠️ [TIMEOUT ACK] Sin ACK de la placa para '$tipo'")
                 cb?.invoke(false)
             }
         }, TOKEN_ACK, SystemClock.uptimeMillis() + ESPERA_ACK_MS)
     }
 
     private fun cancelarTodo() {
-        capturandoPeso = false
-        alTerminarCapturaPeso = null
+        capturandoPesoMedicion = false
+        capturandoAlturaMedicion = false
         ackEsperado = null
         alLlegarAck = null
         handler.removeCallbacksAndMessages(null)
         handler.removeCallbacksAndMessages(TOKEN_ACK)
-        if (pasoPeso == PasoPeso.CERO_EN_CURSO || pasoPeso == PasoPeso.CALIBRANDO) {
-            pasoPeso = PasoPeso.LISTO
-        }
-    }
-
-    // ============================================================
-    // PINTADO
-    // ============================================================
-
-    private fun pintarLecturaEnVivoPeso(crudo: Double) {
-        if (modoAltura) return
-        val mostrar = PesoCalibracion.aplicar(this, crudo)
-        if (!capturandoPeso) {
-            tvPesoLectura.text = "${fmt(mostrar)} kg"
-        }
+        Log.d(TAG, "🧹 Cancelando todas las esperas pendientes en CalibrateActivity")
     }
 
     private fun fmt(v: Double) = String.format(Locale.US, "%.1f", v)
-
-    // ============================================================
-    // TEMA
-    // ============================================================
 
     private fun aplicarColorTema(hexColor: String) {
         try {
@@ -631,11 +468,6 @@ class CalibrateActivity : BaseActivity() {
             btnPonerACero.backgroundTintList = tinte
             btnMedirPeso.backgroundTintList = tinte
             btnCalibrarPeso.backgroundTintList = tinte
-            switchCorreccionAltura.thumbTintList = tinte
-            switchCorreccionAltura.trackTintList = tinte
-            switchCorreccionPeso.thumbTintList = tinte
-            switchCorreccionPeso.trackTintList = tinte
-
             selectTab(modoAltura)
         } catch (e: Exception) {
             Log.e(TAG, "Error aplicando color: ${e.message}")

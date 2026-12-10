@@ -227,30 +227,11 @@ class MainActivity : BaseActivity() {
                 if (action == "ACTION_SCALE_STEP") {
                     Log.d(TAG, "⚖️ Pisada detectada en báscula (ACTION_SCALE_STEP), abriendo LoginActivity")
                     openLoginActivityFromScale()
-                } else if (action == "SERIAL_RAW_DATA") {
-                    val port = intent.getStringExtra("port")
-                    val type = intent.getStringExtra("type")
-                    val devicePrefs = getSharedPreferences("DevicePrefs", Context.MODE_PRIVATE)
-                    val scalePort = devicePrefs.getString("device_altura_peso_port", "/dev/ttyS5")
-                        ?: "/dev/ttyS5"
-
-                    if (type == "RX" && port == scalePort) {
-                        Log.d(TAG, "⚖️ Trama serial de pisada recibida en $port, abriendo LoginActivity")
-                        openLoginActivityFromScale()
-                    }
-                } else if (action == "DEVICE_DATA_RECEIVED") {
-                    val type = intent.getStringExtra("type")
-                    if (type == "ALTURA_PESO" || type == "ALTURA_PESO_STEP") {
-                        Log.d(TAG, "⚖️ Datos de pisada de báscula recibidos ($type), abriendo LoginActivity")
-                        openLoginActivityFromScale()
-                    }
                 }
             }
         }
         val scaleFilter = IntentFilter().apply {
             addAction("ACTION_SCALE_STEP")
-            addAction("SERIAL_RAW_DATA")
-            addAction("DEVICE_DATA_RECEIVED")
         }
         LocalBroadcastManager.getInstance(this).registerReceiver(scaleReceiver!!, scaleFilter)
 

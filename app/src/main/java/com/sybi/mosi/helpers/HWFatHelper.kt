@@ -270,16 +270,23 @@ class HWFatHelper(private val context: Context) {
             stopFakeProgressTimer()
         }
         try {
+            // 1. Abrir sesión de medición (activa sensor de altura y peso)
+            val openCommand = byteArrayOf(0x5B.toByte(), 0x04, 0x63, 0x17, 0xD9.toByte())
+            outStream.write(openCommand)
+            outStream.flush()
+            try { Thread.sleep(30) } catch (_: Exception) {}
+
+            // 2. Iniciar medición de hardware
             val readCommand = byteArrayOf(0x5B.toByte(), 0x04, 0x63, 0x37, 0xF9.toByte())
             outStream.write(readCommand)
             outStream.flush()
             alturaPesoCommandSent = true
 
-            Log.d(TAG, "📤 Comando Altura/Peso enviado: ${bytesToHex(readCommand)}")
+            Log.d(TAG, "📤 Comandos Altura/Peso enviados (Open + Start): ${bytesToHex(openCommand)} + ${bytesToHex(readCommand)}")
 
             val txIntent = Intent("SERIAL_RAW_DATA")
             txIntent.putExtra("port", portPath)
-            txIntent.putExtra("data", bytesToHex(readCommand))
+            txIntent.putExtra("data", "${bytesToHex(openCommand)} ${bytesToHex(readCommand)}")
             txIntent.putExtra("type", "TX")
             LocalBroadcastManager.getInstance(context).sendBroadcast(txIntent)
 
@@ -520,7 +527,10 @@ class HWFatHelper(private val context: Context) {
                                         Log.d(TAG, "⚖️ [SERIAL 0xD1 NATIVO] weightRaw=$weightRaw -> peso real crudo: $crudo kg")
                                         notificarPesoCrudo(crudo)
                                         sendAlturaPesoResult()
-                                        notifyScaleStep()
+
+                                        if (crudo > 12.0) {
+                                            notifyScaleStep()
+                                        }
                                     }
                                 }
                                 0xD2 -> {
@@ -531,7 +541,6 @@ class HWFatHelper(private val context: Context) {
                                         lastHeight = AlturaCalibracion.aplicar(context, crudoHeight)
                                         Log.d(TAG, "📏 [SERIAL 0xD2 NATIVO] heightRaw=$heightRaw -> altura cruda: $crudoHeight cm, final: $lastHeight cm")
                                         sendAlturaPesoResult()
-                                        notifyScaleStep()
                                     }
                                 }
                             }
@@ -580,8 +589,7 @@ class HWFatHelper(private val context: Context) {
     }
 
     private fun notifyScaleStep() {
-        val intent = Intent("DEVICE_DATA_RECEIVED")
-        intent.putExtra("type", "ALTURA_PESO_STEP")
+        val intent = Intent("ACTION_SCALE_STEP")
         LocalBroadcastManager.getInstance(context).sendBroadcast(intent)
     }
 
