@@ -428,6 +428,22 @@ class MainActivity : BaseActivity() {
                 Log.d(TAG, "✅ Todos los permisos concedidos")
             }
         }
+
+        // Segundo intento de restaurar la identidad.
+        //
+        // El primero va en MosiApp, que corre antes que cualquier Activity -- y por
+        // tanto antes de que exista permiso de almacenamiento. En el arranque
+        // siguiente a una reinstalacion ese primer intento falla siempre: el
+        // respaldo esta en almacenamiento externo y todavia no se puede leer.
+        //
+        // Aqui ya se concedio el permiso (solo o por dialogo), asi que la cabina
+        // recupera su token en el mismo arranque en vez de quedarse sin reportar
+        // hasta que alguien la reinicie. Repetir la llamada es inofensivo: si ya
+        // estaba activada o ya se restauro, sale de inmediato.
+        if (com.sybi.mosi.integration.RespaldoIdentidad.restaurarSiHaceFalta(this)) {
+            Log.i(TAG, "♻️ Identidad recuperada del respaldo tras una reinstalación")
+            com.sybi.mosi.integration.MosiTelemetryWorker.programarPeriodico(this)
+        }
     }
 
     override fun onRequestPermissionsResult(
