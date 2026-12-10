@@ -67,6 +67,7 @@ class CalibrateActivity : BaseActivity() {
     private lateinit var btnMedirPeso: Button
     private lateinit var etPesoReal: EditText
     private lateinit var btnCalibrarPeso: Button
+    private lateinit var btnComprobarBascula: Button
 
     /** true = Altura, false = Peso */
     private var modoAltura: Boolean = true
@@ -206,6 +207,7 @@ class CalibrateActivity : BaseActivity() {
         btnMedirPeso = findViewById(R.id.btnMedirPeso)
         etPesoReal = findViewById(R.id.etPesoReal)
         btnCalibrarPeso = findViewById(R.id.btnCalibrarPeso)
+        btnComprobarBascula = findViewById(R.id.btnComprobarBascula)
 
         LocalBroadcastManager.getInstance(this)
             .registerReceiver(colorReceiver, IntentFilter("ACTION_UPDATE_THEME"))
@@ -261,6 +263,10 @@ class CalibrateActivity : BaseActivity() {
         btnPonerACero.setOnClickListener { onPonerACeroClicked() }
         btnMedirPeso.setOnClickListener { onMedirPesoClicked() }
         btnCalibrarPeso.setOnClickListener { onCalibrarPesoClicked() }
+        btnComprobarBascula.setOnClickListener {
+            if (ocupadoEnPeso()) return@setOnClickListener
+            startActivity(Intent(this, ComprobarBasculaActivity::class.java))
+        }
     }
 
     override fun onResume() {
@@ -492,6 +498,10 @@ class CalibrateActivity : BaseActivity() {
                     }
                 }
 
+                // Con que peso se calibro: ComprobarBasculaActivity lo necesita para avisar
+                // de que comprobar en el mismo punto no demuestra nada sobre la pendiente.
+                PesoCalibracion.guardarPatron(this, validado)
+
                 refrescarEstadoGuardado()
                 Toast.makeText(this, "✅ Calibración y factor guardados correctamente", Toast.LENGTH_LONG).show()
             }
@@ -520,6 +530,7 @@ class CalibrateActivity : BaseActivity() {
         btnMedirPeso.isEnabled = !ocupado
         etPesoReal.isEnabled = !ocupado
         btnCalibrarPeso.isEnabled = !ocupado
+        btnComprobarBascula.isEnabled = !ocupado
         actualizarTabsHabilitadas(!ocupado)
     }
 

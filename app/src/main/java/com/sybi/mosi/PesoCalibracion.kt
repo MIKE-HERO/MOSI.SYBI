@@ -17,6 +17,7 @@ object PesoCalibracion {
     private const val KEY_FACTOR = "peso_calib_factor"
     private const val KEY_FECHA = "peso_calib_fecha"
     private const val KEY_ENABLED = "peso_calib_enabled"
+    private const val KEY_PATRON = "peso_calib_patron_kg"
 
     const val FACTOR_NEUTRO = 1.0f
 
@@ -93,11 +94,24 @@ object PesoCalibracion {
         return true
     }
 
+    /**
+     * Peso con el que se calibró, en kg, o 0 si no consta. Lo usa la pantalla de
+     * comprobación para avisar de que comprobar en el MISMO punto donde se calibró no
+     * demuestra nada sobre la pendiente: ahí la recta pasa exacta por construcción.
+     */
+    fun pesoPatron(context: Context): Double = prefs(context).getFloat(KEY_PATRON, 0f).toDouble()
+
+    fun guardarPatron(context: Context, pesoKg: Double) {
+        if (!pesoKg.isFinite() || pesoKg <= 0.0) return
+        prefs(context).edit().putFloat(KEY_PATRON, pesoKg.toFloat()).apply()
+    }
+
     fun restablecer(context: Context) {
         prefs(context).edit()
             .remove(KEY_CERO)
             .remove(KEY_FACTOR)
             .remove(KEY_FECHA)
+            .remove(KEY_PATRON)
             .apply()
         Log.i(TAG, "Corrección de peso restablecida")
     }

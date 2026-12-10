@@ -72,5 +72,12 @@ class MosiApp : Application() {
         // El quiosco revisa el canal en las ventanas diarias de UpdateScheduler.HORAS_REVISION (14:00 y 16:00)
         // y al estar en MainActivity. Nunca busca actualizaciones desde Application ni fuera de MainActivity.
         com.sybi.mosi.updater.UpdateScheduler.programarVentanasDiarias(this)
+
+        // Latido periodico de respaldo. La cadena normal se rompe para siempre si el
+        // servidor contesta 401/403, y en una cabina desatendida nadie vuelve a la
+        // pantalla principal a reactivarla. Esto le pone un suelo de 15 minutos que no
+        // depende de ninguna pantalla. Con KEEP, repetir la llamada en cada arranque no
+        // reinicia el que ya este corriendo.
+        com.sybi.mosi.integration.MosiTelemetryWorker.programarPeriodico(this)
     }
 }
