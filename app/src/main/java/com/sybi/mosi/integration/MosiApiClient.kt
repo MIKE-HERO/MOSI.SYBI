@@ -40,6 +40,17 @@ data class MosiCliente(val id: String, val nombre: String)
 
 class MosiApiException(message: String, val statusCode: Int? = null) : Exception(message)
 
+/** Una tarea que el panel dejo para esta cabina. Hoy solo hay una clase. */
+data class MosiOrden(
+    val tipo: String,
+    val nonce: String,
+    val venceEnSegundos: Long
+) {
+    companion object {
+        const val DIAGNOSTICO_RED = "diagnostico_red"
+    }
+}
+
 /** Cliente del canal administrativo MOSI. Nunca registra tokens ni cuerpos clínicos. */
 class MosiApiClient(private val context: Context) {
     companion object {
@@ -348,11 +359,66 @@ class MosiApiClient(private val context: Context) {
         return json
     }
 
+    /**
+     * Pregunta al servidor si hay una orden para esta cabina.
+     *
+     * Se llama cada 30 s, asi que es a proposito lo mas escueto posible: un
+     * JSON con el numero de serie y una respuesta que casi siempre es
+     * "orden": null.
+     *
+     * desactivarSi401 = false. Este sondeo no tiene por que poder desactivar
+     * la cabina: el servidor ya esta escrito para no devolver 401 aqui, y
+     * esto es el cinturon por si algun dia un proxy o un .htaccess se cuela
+     * por delante y contesta 401 por su cuenta.
+     */
+    fun consultarOrden(): MosiOrden? {
+        val respuesta = post(
+            "/api/mosi_orden_consultar.php",
+            JSONObject().put("numero_serie", requireSerial()),
+            authenticated = true,
+            desactivarSi401 = false
+        )
+        val orden = respuesta.optJSONObject("data")?.optJSONObject("orden") ?: return null
+        val nonce = orden.optString("nonce")
+        if (nonce.isBlank()) return null
+        return MosiOrden(
+            tipo = orden.optString("tipo"),
+            nonce = nonce,
+            venceEnSegundos = orden.optLong("vence_en_segundos", 120L)
+        )
+    }
+
+    /**
+     * Entrega la medicion de red que se pidio. El servidor la deja en un
+     * archivo que se borra solo: no se guarda en base de datos.
+     */
+    fun reportarDiagnosticoRed(nonce: String, datos: JSONObject?, error: String?) {
+        val cuerpo = JSONObject()
+            .put("numero_serie", requireSerial())
+            .put("nonce", nonce)
+        if (error != null) cuerpo.put("error", error) else cuerpo.put("datos", datos ?: JSONObject())
+        post(
+            "/api/mosi_diagnostico_reportar.php",
+            cuerpo,
+            authenticated = true,
+            desactivarSi401 = false
+        )
+    }
+
     private fun post(
         route: String,
         body: JSONObject,
         authenticated: Boolean,
-        extraHeaders: Map<String, String> = emptyMap()
+        extraHeaders: Map<String, String> = emptyMap(),
+        /**
+         * Si un 401/403 debe costarle a la cabina su activacion.
+         *
+         * Para el diagnostico de red va en false: es una consulta accesoria y
+         * no tiene ningun derecho a dejar la cabina muerta. Borrar la
+         * activacion obliga a ir fisicamente al equipo, y eso no lo puede
+         * desencadenar un boton de diagnostico.
+         */
+        desactivarSi401: Boolean = true
     ): JSONObject {
         val url = resolveRoute(route)
         android.util.Log.d("MosiApiClient", "🌐 [API] POST request a URL: $url | Autenticado: $authenticated")
@@ -370,7 +436,7 @@ class MosiApiClient(private val context: Context) {
             val text = response.body?.string().orEmpty()
             android.util.Log.d("MosiApiClient", "🌐 [API] HTTP ${response.code} respuesta para $url | Cuerpo: ${text.take(500)}")
             if (!response.isSuccessful) {
-                if (authenticated && (response.code == 401 || response.code == 403)) {
+                if (authenticated && desactivarSi401 && (response.code == 401 || response.code == 403)) {
                     MosiSecureStore.borrarActivacion(context)
                 }
                 val error = runCatching { JSONObject(text).optString("error") }.getOrNull()

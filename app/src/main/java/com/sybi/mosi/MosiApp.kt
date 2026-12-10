@@ -5,6 +5,7 @@ import android.content.Context
 import com.sybi.mosi.helpers.FaceBiometricsCache
 import com.sybi.mosi.helpers.LocaleHelper
 import com.sybi.mosi.integration.MedicionesSyncWorker
+import com.sybi.mosi.integration.MosiOrdenesPoller
 import com.sybi.mosi.integration.MosiStartupReporter
 import com.sybi.mosi.integration.MosiTelemetryWorker
 import kotlinx.coroutines.CoroutineScope
@@ -51,6 +52,9 @@ class MosiApp : Application() {
 
         // Estos trabajos no se programan hasta que la cabina tiene un token individual.
         MosiTelemetryWorker.schedule(this)
+        // Sondeo de ordenes del panel: hoy solo sirve al diagnostico de red
+        // bajo demanda. Se para solo mientras la cabina no este activada.
+        MosiOrdenesPoller.iniciar(this)
         MedicionesSyncWorker.schedule(this, 20L)
         MosiStartupReporter.reportInstalledUpdate(this)
 
