@@ -2,7 +2,7 @@ package com.sybi.mosi.integration
 
 import android.content.Context
 import android.util.Log
-import com.sybi.mosi.integration.DiagnosticoRedCliente.aJson
+import com.sybi.mosi.AutoLogHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Pregunta al servidor, cada 30 segundos, si el panel dejo algo para esta
- * cabina.
+ * cabina. Hoy lo unico que puede pedir el panel es el log de red.
  *
  * Hace falta porque la MOSI vive detras del NAT de la clinica: nadie la puede
  * llamar desde fuera, asi que la unica manera de pedirle algo es que ella
@@ -92,35 +92,14 @@ object MosiOrdenesPoller {
 
         if (orden == null) return INTERVALO_MS
 
-        Log.d(TAG, "📋 Orden recibida: ${orden.tipo} (${orden.nonce.take(8)}…)")
+        Log.d(TAG, "📋 Orden recibida: ${orden.tipo}")
         when (orden.tipo) {
-            MosiOrden.DIAGNOSTICO_RED -> atenderDiagnosticoRed(context, api, orden)
+            // Se reusa el envio de log que ya existia para el fin de
+            // teleconsulta. Mide la red, arma el log y lo manda al correo de
+            // soporte; no vuelve nada por aqui y no se guarda nada.
+            MosiOrden.LOG_RED -> AutoLogHelper.enviarLogSolicitadoDesdePanel(context)
             else -> Log.w(TAG, "Orden de tipo desconocido: ${orden.tipo}. Se ignora.")
         }
         return INTERVALO_MS
-    }
-
-    /**
-     * Mide y reporta. Si la medicion revienta, se reporta el fallo en vez de
-     * callarse: el tecnico que pulso el boton tiene que ver un motivo, no un
-     * modal esperando hasta que caduque.
-     */
-    private suspend fun atenderDiagnosticoRed(context: Context, api: MosiApiClient, orden: MosiOrden) {
-        val medicion = try {
-            DiagnosticoRedCliente.medir(context)
-        } catch (e: Exception) {
-            Log.w(TAG, "La medicion de red fallo: ${e.message}")
-            runCatching { api.reportarDiagnosticoRed(orden.nonce, null, "La cabina no pudo medir su red: ${e.message}") }
-            return
-        }
-        val motivo = medicion.motivoDelFracaso()
-        try {
-            api.reportarDiagnosticoRed(orden.nonce, if (motivo == null) medicion.aJson() else null, motivo)
-            Log.d(TAG, "✅ Diagnostico de red entregado")
-        } catch (e: Exception) {
-            // La orden caduca sola en el servidor, asi que no se reintenta:
-            // el panel dira que la cabina no respondio, que es la verdad.
-            Log.w(TAG, "No se pudo entregar el diagnostico: ${e.message}")
-        }
     }
 }

@@ -41,13 +41,10 @@ data class MosiCliente(val id: String, val nombre: String)
 class MosiApiException(message: String, val statusCode: Int? = null) : Exception(message)
 
 /** Una tarea que el panel dejo para esta cabina. Hoy solo hay una clase. */
-data class MosiOrden(
-    val tipo: String,
-    val nonce: String,
-    val venceEnSegundos: Long
-) {
+data class MosiOrden(val tipo: String) {
     companion object {
-        const val DIAGNOSTICO_RED = "diagnostico_red"
+        /** Medir la red y mandar el log al correo de soporte. */
+        const val LOG_RED = "log_red"
     }
 }
 
@@ -378,31 +375,8 @@ class MosiApiClient(private val context: Context) {
             authenticated = true,
             desactivarSi401 = false
         )
-        val orden = respuesta.optJSONObject("data")?.optJSONObject("orden") ?: return null
-        val nonce = orden.optString("nonce")
-        if (nonce.isBlank()) return null
-        return MosiOrden(
-            tipo = orden.optString("tipo"),
-            nonce = nonce,
-            venceEnSegundos = orden.optLong("vence_en_segundos", 120L)
-        )
-    }
-
-    /**
-     * Entrega la medicion de red que se pidio. El servidor la deja en un
-     * archivo que se borra solo: no se guarda en base de datos.
-     */
-    fun reportarDiagnosticoRed(nonce: String, datos: JSONObject?, error: String?) {
-        val cuerpo = JSONObject()
-            .put("numero_serie", requireSerial())
-            .put("nonce", nonce)
-        if (error != null) cuerpo.put("error", error) else cuerpo.put("datos", datos ?: JSONObject())
-        post(
-            "/api/mosi_diagnostico_reportar.php",
-            cuerpo,
-            authenticated = true,
-            desactivarSi401 = false
-        )
+        val tipo = respuesta.optJSONObject("data")?.optJSONObject("orden")?.optString("tipo")
+        return if (tipo.isNullOrBlank()) null else MosiOrden(tipo)
     }
 
     private fun post(
