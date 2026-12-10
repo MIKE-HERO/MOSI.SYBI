@@ -21,10 +21,29 @@ data class ConnectivityStatus(
     val downlinkKbps: Int = -1,
     val upstreamKbps: Int = -1,
     val interfaceName: String? = null,
-    val localIp: String? = null
+    val localIp: String? = null,
+    /**
+     * MAC de la interfaz por la que sale el trafico, leida de
+     * NetworkInterface.hardwareAddress. No se usa WifiInfo.getMacAddress():
+     * desde Android 11 devuelve 02:00:00:00:00:00 para cualquier app sin
+     * privilegios, asi que seria un dato inventado. La de ethernet -- que es
+     * la que usan las cabinas -- si se puede leer por esta via.
+     */
+    val macAddress: String? = null
 )
 
 object ConnectivityStatusProvider {
+
+    /**
+     * Pasa los bytes crudos a aa:bb:cc:dd:ee:ff. Descarta la MAC anonima que
+     * Android entrega cuando no hay permiso para la real: reportarla seria
+     * peor que no reportar nada, porque todas las cabinas se veririan iguales.
+     */
+    internal fun formatearMac(bytes: ByteArray?): String? {
+        if (bytes == null || bytes.size != 6) return null
+        val mac = bytes.joinToString(":") { "%02x".format(it) }
+        return mac.takeUnless { it == "02:00:00:00:00:00" || it == "00:00:00:00:00:00" }
+    }
 
     @SuppressLint("MissingPermission")
     fun get(context: Context): ConnectivityStatus {
@@ -79,6 +98,7 @@ object ConnectivityStatusProvider {
 
         var localIp: String? = null
         var interfaceName: String? = null
+        var macAddress: String? = null
         try {
             val interfaces = NetworkInterface.getNetworkInterfaces()
             while (interfaces != null && interfaces.hasMoreElements()) {
@@ -90,6 +110,7 @@ object ConnectivityStatusProvider {
                     if (!addr.isLoopbackAddress && addr is Inet4Address) {
                         localIp = addr.hostAddress
                         interfaceName = intf.name
+                        macAddress = formatearMac(runCatching { intf.hardwareAddress }.getOrNull())
                         break
                     }
                 }
@@ -115,7 +136,8 @@ object ConnectivityStatusProvider {
             downlinkKbps = downlinkKbps,
             upstreamKbps = upstreamKbps,
             interfaceName = interfaceName,
-            localIp = localIp
+            localIp = localIp,
+            macAddress = macAddress
         )
     }
 }

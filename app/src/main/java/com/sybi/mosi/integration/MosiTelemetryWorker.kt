@@ -33,6 +33,23 @@ class MosiTelemetryWorker(appContext: Context, params: WorkerParameters) :
         private const val PERIODO_MINUTOS = 15L
         private const val FLEX_MINUTOS = 5L
 
+        private const val PREFS_RED = "TelemetriaRed"
+        private const val KEY_ULTIMA_VELOCIDAD = "ultima_medicion_velocidad_ms"
+
+        /**
+         * Cada cuanto se corre el test de velocidad real.
+         *
+         * No va en cada latido a proposito. El test descarga 5 MB y sube 1 MB;
+         * en la pantalla principal se late cada 2 minutos, asi que medir siempre
+         * serian unos 4 GB al mes por cabina solo en diagnostico. Cada 6 horas
+         * da cuatro muestras al dia -- suficiente para ver si el internet de una
+         * cabina esta mal -- por unos 24 MB diarios.
+         *
+         * Los campos baratos (IP, MAC, interfaz, senal, capacidad del enlace) si
+         * van en todos los latidos: no cuestan trafico.
+         */
+        private const val VELOCIDAD_CADA_MS = 6L * 60L * 60L * 1000L
+
         fun schedule(context: Context, delaySeconds: Long = 0L) {
             val activated = MosiSecureStore.estaActivado(context)
             Log.d(TAG, "📡 [LATIDO] Solicitando programar telemetría. Activado: $activated, delay: ${delaySeconds}s")
@@ -120,7 +137,8 @@ class MosiTelemetryWorker(appContext: Context, params: WorkerParameters) :
             Log.d(TAG, "📊 [LATIDO] Datos recolectados - Pendientes sync: $pending (Pacientes: $pendingPacientes, Resultados: $pendingResultados). RequestID: $requestId")
 
             val sensors = sensorStatus()
-            val telemetryJson = api.technicalTelemetry(pending, 0, sensors)
+            val velocidad = medirVelocidadSiToca()
+            val telemetryJson = api.technicalTelemetry(pending, 0, sensors, velocidad)
             val ruta = MosiSecureStore.rutaTelemetria(applicationContext)
             Log.d(TAG, "🌐 [LATIDO] Enviando telemetría al servidor. Ruta: $ruta, Serial: $serial")
 
@@ -152,6 +170,37 @@ class MosiTelemetryWorker(appContext: Context, params: WorkerParameters) :
             Log.e(TAG, "❌ [LATIDO] Excepción inesperada al enviar telemetría: ${e.javaClass.simpleName}: ${e.message}", e)
             Log.w(TAG, "🔄 [LATIDO] Solicitando RETRY por excepción inesperada.")
             Result.retry()
+        }
+    }
+
+    /**
+     * Corre el test de velocidad solo si ya paso el intervalo. Devuelve null
+     * cuando no toca, y el latido entonces no manda campos de velocidad en vez
+     * de mandarlos vacios.
+     *
+     * La marca de tiempo se guarda antes de medir, no despues: si el test se
+     * cuelga o la cabina se reinicia a medias, el siguiente latido no vuelve a
+     * intentarlo de inmediato. Un hueco en las graficas es mejor que una cabina
+     * descargando 5 MB cada dos minutos.
+     */
+    private suspend fun medirVelocidadSiToca(): com.sybi.mosi.SpeedTestHelper.ResultadoSpeedTest? {
+        val prefs = applicationContext.getSharedPreferences(PREFS_RED, Context.MODE_PRIVATE)
+        val ultima = prefs.getLong(KEY_ULTIMA_VELOCIDAD, 0L)
+        val ahora = System.currentTimeMillis()
+        // Un reloj que salta hacia atras (NTP al arrancar) dejaria 'ultima' en el
+        // futuro y bloquearia la medicion para siempre: se trata como vencida.
+        if (ultima in 1..ahora && ahora - ultima < VELOCIDAD_CADA_MS) {
+            Log.d(TAG, "⏭️ [LATIDO] Test de velocidad omitido: se midio hace ${(ahora - ultima) / 60000} min")
+            return null
+        }
+        prefs.edit().putLong(KEY_ULTIMA_VELOCIDAD, ahora).apply()
+        return try {
+            Log.d(TAG, "🌐 [LATIDO] Midiendo velocidad real para la telemetria...")
+            com.sybi.mosi.SpeedTestHelper.ejecutarTest()
+        } catch (e: Exception) {
+            // El latido vale mas que la medicion: si el test falla, se manda sin ella.
+            Log.w(TAG, "⚠️ [LATIDO] El test de velocidad fallo, el latido sigue sin el: ${e.message}")
+            null
         }
     }
 
