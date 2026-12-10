@@ -299,14 +299,15 @@ class MosiApiClient(private val context: Context) {
     fun technicalTelemetry(
         pendingSync: Int,
         recentErrors: Int,
-        sensors: JSONArray
+        sensors: JSONArray,
+        velocidad: com.sybi.mosi.SpeedTestHelper.ResultadoSpeedTest? = null
     ): JSONObject {
         val network = com.sybi.mosi.network.ConnectivityStatusProvider.get(context)
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
         val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else {
             @Suppress("DEPRECATION") info.versionCode.toLong()
         }
-        return JSONObject()
+        val json = JSONObject()
             .put("version_code", code)
             .put("version_name", info.versionName.orEmpty())
             .put("tipo_conexion", network.transport)
@@ -314,11 +315,35 @@ class MosiApiClient(private val context: Context) {
             .put("wifi_conectado", network.wifiConnected)
             .put("ethernet_conectado", network.ethernetConnected)
             .put("nombre_red", network.ssid ?: JSONObject.NULL)
+            // Identidad de red en la cabina. Hasta ahora estos cuatro se median
+            // y se descartaban aqui mismo; el panel los pedia a mano, asi que lo
+            // que mostraba era lo que alguien tecleo el dia de la instalacion.
+            .put("ip_local", network.localIp ?: JSONObject.NULL)
+            .put("mac_address", network.macAddress ?: JSONObject.NULL)
+            .put("interfaz_red", network.interfaceName ?: JSONObject.NULL)
+            .put("senal_dbm", network.signalDbm ?: JSONObject.NULL)
+            .put("senal_nivel", network.signalLevel ?: JSONObject.NULL)
+            // Capacidad que declara el enlace, no medida real: es lo que el
+            // sistema cree del interfaz. Barato (no gasta datos) pero optimista.
+            .put("enlace_bajada_kbps", network.downlinkKbps.takeIf { it > 0 } ?: JSONObject.NULL)
+            .put("enlace_subida_kbps", network.upstreamKbps.takeIf { it > 0 } ?: JSONObject.NULL)
             .put("pendientes_sincronizacion", pendingSync)
             .put("errores_recientes", recentErrors)
             .put("ultima_sincronizacion", MosiSecureStore.ultimaSincronizacion(context) ?: JSONObject.NULL)
             .put("device_owner", PermisosAdmin.esPropietario(context))
             .put("sensores", sensors)
+
+        // Medicion real contra Cloudflare. Solo viaja en los latidos que la
+        // corrieron: si fuera en todos, el panel no podria distinguir "no se
+        // midio esta vez" de "se midio y salio cero".
+        if (velocidad != null) {
+            json.put("velocidad_bajada_mbps", velocidad.bajadaMbps ?: JSONObject.NULL)
+                .put("velocidad_subida_mbps", velocidad.subidaMbps ?: JSONObject.NULL)
+                .put("latencia_ms", velocidad.latenciaMs ?: JSONObject.NULL)
+                .put("ip_publica", velocidad.ipPublica ?: JSONObject.NULL)
+                .put("velocidad_error", velocidad.error ?: JSONObject.NULL)
+        }
+        return json
     }
 
     private fun post(
