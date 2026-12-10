@@ -34,7 +34,6 @@ object AutoLogHelper {
     private val startupScheduled = AtomicBoolean(false)
     private val lastMedicionLogTime = AtomicLong(0L)
     private val lastTeleconsultaLogTime = AtomicLong(0L)
-    private val lastPanelLogTime = AtomicLong(0L)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var startupLogRunnable: Runnable? = null
 
@@ -271,42 +270,6 @@ object AutoLogHelper {
     }
 
     /**
-     * Mandar el log porque el panel lo pidio.
-     *
-     * Es el mismo camino que el log de fin de teleconsulta, disparado a mano
-     * desde la ficha de la MOSI en adminVending. Sirve para ver por que una
-     * cabina tiene mala llamada sin que nadie tenga que ir a la clinica.
-     *
-     * Dos diferencias con los automaticos, las dos a proposito:
-     *
-     * 1. Se vuelve a medir la velocidad antes de armar el log. Reusar la
-     *    medicion del arranque daria la red de hace ocho horas, que es justo
-     *    lo que no sirve cuando alguien esta diagnosticando un problema de
-     *    ahora.
-     * 2. No se mira isAutoLogEnabled. Esa preferencia gobierna los envios
-     *    AUTOMATICOS -- lo dice su nombre -- y viene apagada de fabrica. Si
-     *    tambien bloqueara esto, el tecnico pulsaria el boton del panel y no
-     *    pasaria nada, sin mas explicacion.
-     */
-    fun enviarLogSolicitadoDesdePanel(context: Context) {
-        val ahora = System.currentTimeMillis()
-        val ultimo = lastPanelLogTime.get()
-        if (ahora - ultimo < LOG_COOLDOWN_MS) {
-            Log.d(TAG, "Omitiendo log del panel por cooldown (${(ahora - ultimo) / 1000}s)")
-            return
-        }
-        if (!lastPanelLogTime.compareAndSet(ultimo, ahora)) return
-
-        cancelarLogArranque()
-        val appContext = context.applicationContext
-        executor.execute {
-            runCatching { ejecutarYGuardarTestVelocidad() }
-                .onFailure { Log.w(TAG, "No se pudo medir la velocidad para el log del panel: ${it.message}") }
-            enviarLog(appContext, "Solicitado desde el panel", "panel")
-        }
-    }
-
-    /**
      * Compatibilidad hacia atrás.
      */
     fun enviarLogFinConsulta(context: Context) {
@@ -334,11 +297,7 @@ object AutoLogHelper {
             Log.d(TAG, "Envío automático deshabilitado. No se envía log ($motivo).")
             return
         }
-        enviarLog(context, motivo, tipoLog)
-    }
 
-    /** El envío en sí, sin preguntar por la preferencia de envío automático. */
-    private fun enviarLog(context: Context, motivo: String, tipoLog: String = "auto") {
         if (!EmailSender.estaConfigurado(context)) {
             Log.w(TAG, "⚠️ No se pudo enviar log automático ($motivo): SMTP no está configurado.")
             return
