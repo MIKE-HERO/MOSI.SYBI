@@ -199,6 +199,9 @@ class VideoLoopControlActivity : BaseActivity() {
         val videoIpVal = etVideoIp.text.toString().trim()
         if (videoIpVal.isNotBlank()) {
             VideoLoopRemote.saveHostPort(this, videoIpVal)
+            // Que el respaldo no se quede con la IP vieja: si hay que reinstalar,
+            // la cabina debe volver apuntando a la pantalla correcta.
+            com.sybi.mosi.integration.RespaldoIdentidad.guardar(this)
         }
         VideoLoopRemote.saveKey(this, etVideoKey.text.toString())
     }

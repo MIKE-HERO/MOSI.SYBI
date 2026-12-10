@@ -83,6 +83,7 @@ class MosiApiClient(private val context: Context) {
         context.getSharedPreferences("DevicePrefs", Context.MODE_PRIVATE).edit()
             .putString(DeviceInfoActivity.PREF_DEVICE_SERIAL, numeroSerie.trim())
             .apply()
+        RespaldoIdentidad.guardar(context)
         return data
     }
 
@@ -196,6 +197,7 @@ class MosiApiClient(private val context: Context) {
             .apply()
         com.sybi.mosi.VideoLoopRemote.saveHostPort(context, "${videoLoopHost.trim()}:$videoLoopPort")
         com.sybi.mosi.VideoLoopRemote.saveKey(context, videoLoopKey)
+        RespaldoIdentidad.guardar(context)
         return data
     }
 
