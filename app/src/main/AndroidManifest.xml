@@ -191,6 +191,12 @@
             android:exported="false"
             android:screenOrientation="landscape" />
 
+        <!-- ComprobarBasculaActivity: verificacion de la bascula ya calibrada -->
+        <activity
+            android:name=".ComprobarBasculaActivity"
+            android:exported="false"
+            android:screenOrientation="landscape" />
+
         <!-- TelemedicineActivity -->
         <activity
             android:name=".TelemedicineActivity"

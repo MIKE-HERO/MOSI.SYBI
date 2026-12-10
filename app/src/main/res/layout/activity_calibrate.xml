@@ -526,6 +526,20 @@
                         android:textStyle="bold"
                         android:backgroundTint="#0F3E82"
                         app:cornerRadius="8dp" />
+
+                    <!-- Comprobar no es calibrar: mide si la calibracion se cumple, en
+                         puntos distintos de la recta. Por eso va aparte y en secundario. -->
+                    <Button
+                        android:id="@+id/btnComprobarBascula"
+                        android:layout_width="match_parent"
+                        android:layout_height="52dp"
+                        android:layout_marginTop="10dp"
+                        android:text="Comprobar báscula"
+                        android:textColor="#0F3E82"
+                        android:textSize="14sp"
+                        android:textStyle="bold"
+                        android:background="@android:color/transparent"
+                        app:cornerRadius="8dp" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
