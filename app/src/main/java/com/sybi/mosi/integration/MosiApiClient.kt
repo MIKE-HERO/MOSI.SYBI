@@ -371,7 +371,23 @@ class MosiApiClient(private val context: Context) {
             android.util.Log.d("MosiApiClient", "🌐 [API] HTTP ${response.code} respuesta para $url | Cuerpo: ${text.take(500)}")
             if (!response.isSuccessful) {
                 if (authenticated && (response.code == 401 || response.code == 403)) {
-                    MosiSecureStore.borrarActivacion(context)
+                    // Antes aqui se borraba la activacion. Era una reaccion
+                    // desproporcionada: un 401 puede venir de un fallo del
+                    // servidor -- un ALTER TABLE caido, por ejemplo -- y la
+                    // cabina se quedaba sin token de forma irreversible, sin
+                    // haber hecho nada mal. Para volver habia que ir al equipo.
+                    //
+                    // Conservar el token no tiene contrapartida. Si de verdad
+                    // fue revocado, el servidor seguira contestando 401 y lo
+                    // registra en el tablero como "Token rechazado"; y cuando
+                    // alguien reactive la cabina, el token nuevo pisa al viejo.
+                    // Guardarlo no le da acceso a nada: quien decide es el
+                    // servidor.
+                    android.util.Log.e(
+                        "MosiApiClient",
+                        "🔒 [API] HTTP ${response.code} en $url. Se conserva la activación: " +
+                            "puede ser un fallo del servidor y no un token revocado."
+                    )
                 }
                 val error = runCatching { JSONObject(text).optString("error") }.getOrNull()
                 throw MosiApiException(error?.takeIf { it.isNotBlank() } ?: "Servidor MOSI respondió HTTP ${response.code}", response.code)
