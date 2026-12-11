@@ -156,6 +156,30 @@ object RespaldoIdentidad {
      *
      * @return true si restauro algo.
      */
+    /**
+     * El numero de serie que haya en el respaldo, sin restaurar nada mas.
+     *
+     * Hace falta para la reactivacion desde el panel: una cabina que perdio su
+     * token necesita decir quien es para poder pedir uno nuevo, y el respaldo es
+     * la ultima fuente que queda cuando ya no hay nada en el almacen cifrado ni
+     * en DevicePrefs -- el caso de una reinstalacion con otra firma.
+     *
+     * No restaura el token viejo a proposito, ni toca PREF_RESTAURADO. Ese token
+     * es justo el que el servidor revoco: devolverlo a su sitio solo repetiria
+     * el 401 que empezo todo. De aqui sale un nombre, nada mas.
+     */
+    fun serieDelRespaldo(context: Context): String {
+        return try {
+            val file = archivo()
+            if (!file.exists()) return ""
+            val json = descifrar(context, file.readText())?.let { JSONObject(it) } ?: return ""
+            json.optString("serial").orEmpty().trim()
+        } catch (e: Exception) {
+            Log.w(TAG, "No se pudo leer la serie del respaldo: ${e.javaClass.simpleName}")
+            ""
+        }
+    }
+
     fun restaurarSiHaceFalta(context: Context): Boolean {
         try {
             val prefs = context.getSharedPreferences("DevicePrefs", Context.MODE_PRIVATE)
