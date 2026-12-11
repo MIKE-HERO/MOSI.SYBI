@@ -21,6 +21,8 @@ import com.sybi.mosi.R
 
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -47,6 +49,7 @@ class MosiActivationActivity : BaseActivity() {
     private var branches: List<MosiSucursal> = emptyList()
     private var selectedBranch: MosiSucursal? = null
     private var currentStep = 1
+    private var diagnosticoJob: Job? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -95,6 +98,7 @@ class MosiActivationActivity : BaseActivity() {
         }
         findViewById<Button>(R.id.btnActivateCabin).setOnClickListener { activateLegacy(it as Button) }
         findViewById<Button>(R.id.btnRetryAdminConnection).setOnClickListener { checkAdminConnection() }
+        findViewById<TextView>(R.id.tvReactivacionDiagnostico).setOnClickListener { consultarReactivacionAhora() }
         back.setOnClickListener { if (currentStep > 1) showStep(currentStep - 1) else showStep(1) }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -386,6 +390,57 @@ class MosiActivationActivity : BaseActivity() {
         MedicionesSyncWorker.schedule(this, 5L)
         setResult(RESULT_OK)
         finish()
+    }
+
+    /**
+     * Pinta, y repinta cada cinco segundos, lo que la cabina sabe de si misma
+     * y en que quedo su ultimo intento de reactivacion.
+     *
+     * Existe porque este fallo era invisible: el panel contaba hacia atras y la
+     * cabina callaba, y distinguir "no sabe quien es" de "nadie la ha
+     * autorizado" costaba conectar un cable USB y leer el log.
+     */
+    override fun onResume() {
+        super.onResume()
+        diagnosticoJob = lifecycleScope.launch {
+            while (true) {
+                pintarDiagnostico()
+                delay(5_000L)
+            }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        diagnosticoJob?.cancel()
+        diagnosticoJob = null
+    }
+
+    /**
+     * Fuera del hilo principal a proposito: averiguar la serie abre el almacen
+     * cifrado y descifra el respaldo del almacenamiento externo, y eso es disco.
+     */
+    private suspend fun pintarDiagnostico() {
+        val texto = withContext(Dispatchers.IO) { ReactivacionRemota.resumen(this@MosiActivationActivity) }
+        findViewById<TextView>(R.id.tvReactivacionDiagnostico).text =
+            "$texto\nToque aquí para consultar al panel ahora"
+    }
+
+    /**
+     * El sondeo pregunta cada dos minutos. Un tecnico delante de la cabina no
+     * tiene por que esperarlos.
+     */
+    private fun consultarReactivacionAhora() {
+        val vista = findViewById<TextView>(R.id.tvReactivacionDiagnostico)
+        vista.isEnabled = false
+        vista.text = "Consultando al panel…"
+        lifecycleScope.launch {
+            val activada = withContext(Dispatchers.IO) {
+                runCatching { ReactivacionRemota.intentar(this@MosiActivationActivity) }.getOrDefault(false)
+            }
+            vista.isEnabled = true
+            if (activada) finishSuccess() else pintarDiagnostico()
+        }
     }
 
     private fun value(id: Int): String = findViewById<EditText>(id).text.toString().trim()

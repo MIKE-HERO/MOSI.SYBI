@@ -27,6 +27,42 @@ object ReactivacionRemota {
     private const val TAG = "ReactivacionRemota"
 
     /**
+     * En que quedo el ultimo intento.
+     *
+     * Existe porque este proceso corre solo, en segundo plano, y cuando no
+     * funciona no deja rastro visible: el panel cuenta hacia atras y la cabina
+     * calla. Distinguir "no sabe quien es" de "el panel no ha autorizado nada"
+     * costaba conectar un cable USB y leer el log. Ahora se pinta en la
+     * pantalla de activacion.
+     */
+    enum class Estado {
+        SIN_INTENTAR,
+        ALMACEN_ILEGIBLE,
+        SIN_IDENTIDAD,
+        SIN_RESPUESTA,
+        NO_AUTORIZADA,
+        ACTIVACION_FALLIDA,
+        ACTIVADA
+    }
+
+    data class Intento(
+        val estado: Estado,
+        val detalle: String = "",
+        val instante: Long = 0L
+    )
+
+    @Volatile
+    private var ultimo = Intento(Estado.SIN_INTENTAR)
+
+    fun ultimoIntento(): Intento = ultimo
+
+    private fun anotar(estado: Estado, detalle: String = ""): Intento {
+        val intento = Intento(estado, detalle, System.currentTimeMillis())
+        ultimo = intento
+        return intento
+    }
+
+    /**
      * El numero de serie de esta cabina, buscado donde haya sobrevivido.
      *
      * Hay tres sitios y se miran en orden de fiabilidad. Importa el orden
@@ -39,14 +75,27 @@ object ReactivacionRemota {
      *  3. El respaldo en almacenamiento externo. El ultimo recurso: sobrevive
      *     incluso a desinstalar la app.
      *
-     * Devuelve cadena vacia si no hay ninguna, y entonces no hay nada que
-     * hacer: una cabina que no sabe quien es no puede pedir que la reactiven.
+     * Devuelve cadena vacia si no hay ninguna. Eso ya no es el final del
+     * camino: el servidor tambien sabe reconocer a la cabina por su
+     * identificador de dispositivo.
      */
     fun serieConocida(context: Context): String = primeraSerieUtil(
         MosiSecureStore.serialActivado(context),
         DeviceInfoActivity.getSerie(context),
         RespaldoIdentidad.serieDelRespaldo(context)
     )
+
+    /**
+     * De donde salio la serie, en palabras. Solo para la pantalla: saber que
+     * una cabina se identifica por el respaldo externo y no por sus
+     * preferencias dice en que averia esta.
+     */
+    fun origenDeLaSerie(context: Context): String = when {
+        MosiSecureStore.serialActivado(context).isNotBlank() -> "almacén cifrado"
+        DeviceInfoActivity.getSerie(context).isNotBlank() -> "preferencias"
+        RespaldoIdentidad.serieDelRespaldo(context).isNotBlank() -> "respaldo externo"
+        else -> "ninguno"
+    }
 
     /**
      * La primera candidata que sirva de verdad, ya recortada.
@@ -71,36 +120,99 @@ object ReactivacionRemota {
         // arregla RespaldoIdentidad al arrancar, no esto.
         if (!MosiSecureStore.almacenLegible(context)) {
             Log.w(TAG, "El almacén cifrado no es legible: la reactivación no podría guardarse")
+            anotar(Estado.ALMACEN_ILEGIBLE)
             return false
         }
 
         val serie = serieConocida(context)
-        if (serie.isBlank()) {
-            Log.d(TAG, "Esta cabina no sabe su número de serie: no hay nada que pedir")
-            return false
-        }
-
         val api = MosiApiClient(context)
-        val codigo = try {
+
+        // Aunque la serie venga vacia se pregunta igual. Una cabina reinstalada
+        // desde cero no sabe quien es, y antes eso la dejaba fuera para
+        // siempre; el servidor puede reconocerla por su identificador de
+        // dispositivo y devolverle su propia serie.
+        val autorizada = try {
             api.consultarReactivacion(serie)
         } catch (e: Exception) {
             // Sin ruido: esto corre en bucle y lo normal es que falle por no
             // haber internet.
             Log.d(TAG, "No se pudo preguntar por la reactivación: ${e.message}")
+            anotar(Estado.SIN_RESPUESTA, e.message.orEmpty())
             return false
         }
-        if (codigo == null) return false
+        if (autorizada == null) {
+            anotar(if (serie.isBlank()) Estado.SIN_IDENTIDAD else Estado.NO_AUTORIZADA)
+            return false
+        }
 
-        Log.w(TAG, "🔑 El panel autorizó reactivar esta cabina ($serie). Activando…")
+        // La serie buena es la de la ficha, no la que creiamos tener: si la
+        // cabina llego aqui sin saber quien era, esta es la unica que hay.
+        val serieFinal = autorizada.numeroSerie.ifBlank { serie }
+        if (serieFinal.isBlank()) {
+            Log.w(TAG, "El servidor autorizó pero no dijo con qué número de serie activar")
+            anotar(Estado.ACTIVACION_FALLIDA, "sin número de serie")
+            return false
+        }
+
+        Log.w(TAG, "🔑 El panel autorizó reactivar esta cabina ($serieFinal). Activando…")
         return try {
-            api.activar(codigo, serie)
+            api.activar(autorizada.codigo, serieFinal)
             Log.w(TAG, "✅ Cabina reactivada sin que nadie tecleara nada")
+            anotar(Estado.ACTIVADA, serieFinal)
             true
         } catch (e: Exception) {
             // El codigo sigue siendo valido hasta que caduque, y la ventana
             // sigue abierta en el servidor: el siguiente intento lo repite.
             Log.e(TAG, "El código llegó pero la activación falló: ${e.message}")
+            anotar(Estado.ACTIVACION_FALLIDA, e.message.orEmpty())
             false
+        }
+    }
+
+    /**
+     * Una linea para la pantalla de activacion, en castellano llano.
+     *
+     * La escribe quien sabe la respuesta -- este objeto -- en vez de dejar que
+     * la pantalla adivine a partir de un enum.
+     */
+    fun resumen(context: Context): String {
+        val serie = serieConocida(context)
+        val identidad = if (serie.isBlank()) {
+            "Esta cabina no sabe su número de serie"
+        } else {
+            "Serie $serie (${origenDeLaSerie(context)})"
+        }
+        return "$identidad · Reactivación: ${frase(ultimo)}"
+    }
+
+    /**
+     * La mitad de la linea que no depende del equipo, separada para poder
+     * probarla: es la que un tecnico va a leer a las ocho de la manana y la que
+     * decide si llama a soporte o se va a la siguiente cabina.
+     */
+    internal fun frase(intento: Intento, ahora: Long = System.currentTimeMillis()): String {
+        val estado = when (intento.estado) {
+            Estado.SIN_INTENTAR -> "esperando la primera consulta"
+            Estado.ALMACEN_ILEGIBLE -> "el almacén cifrado no es legible; no se puede reactivar"
+            Estado.SIN_IDENTIDAD -> "el servidor no reconoce a esta cabina"
+            Estado.SIN_RESPUESTA -> "sin respuesta del servidor" +
+                (if (intento.detalle.isBlank()) "" else " (${intento.detalle})")
+            Estado.NO_AUTORIZADA -> "el panel no ha autorizado reactivarla"
+            Estado.ACTIVACION_FALLIDA -> "autorizada, pero la activación falló" +
+                (if (intento.detalle.isBlank()) "" else " (${intento.detalle})")
+            Estado.ACTIVADA -> "activada"
+        }
+        // Sin instante no hubo intento todavia: decir "hace 0 s" seria mentir.
+        if (intento.instante == 0L) return estado
+        return "$estado · hace ${haceCuanto(intento.instante, ahora)}"
+    }
+
+    internal fun haceCuanto(instante: Long, ahora: Long): String {
+        val segundos = ((ahora - instante) / 1000L).coerceAtLeast(0L)
+        return when {
+            segundos < 60 -> "$segundos s"
+            segundos < 3600 -> "${segundos / 60} min"
+            else -> "${segundos / 3600} h"
         }
     }
 }

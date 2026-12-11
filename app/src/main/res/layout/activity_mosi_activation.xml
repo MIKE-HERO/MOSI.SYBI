@@ -27,6 +27,14 @@
                 android:layout_height="wrap_content" android:layout_gravity="center"
                 android:layout_marginTop="4dp" android:text="Comprobar servidor" />
 
+            <TextView android:id="@+id/tvReactivacionDiagnostico" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="10dp"
+                android:paddingStart="12dp" android:paddingEnd="12dp"
+                android:paddingTop="8dp" android:paddingBottom="8dp"
+                android:background="#F2F5F9"
+                android:gravity="center" android:text="Comprobando el estado de la reactivación…"
+                android:textColor="#52677A" android:textSize="12sp" />
+
             <LinearLayout android:id="@+id/panelInstaller" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:layout_marginTop="24dp" android:orientation="vertical">
                 <EditText android:id="@+id/etInstallerEmail" android:layout_width="match_parent"
