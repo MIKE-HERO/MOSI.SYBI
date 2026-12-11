@@ -69,8 +69,20 @@ object ErrorLogHelper {
 
             // Filtrar líneas de sistema, ruido gráfico, IA y errores de SELinux (audit)
             val lineasUtiles = lineas.filter { linea ->
-                // ✅ Mantener siempre nuestros logs de diagnóstico de latidos, telemetría y API
-                if (linea.contains("[LATIDO]") || linea.contains("MosiTelemetryWorker") || linea.contains("[TELEMETRIA]") || linea.contains("[API]")) {
+                // ✅ Mantener siempre nuestros logs de diagnóstico de latidos, telemetría, API y mediciones / hardware
+                if (linea.contains("[LATIDO]") || 
+                    linea.contains("MosiTelemetryWorker") || 
+                    linea.contains("[TELEMETRIA]") || 
+                    linea.contains("[API]") ||
+                    linea.contains("[MEDICIÓN]") ||
+                    linea.contains("[CAPTURA]") ||
+                    linea.contains("[SERIAL") ||
+                    linea.contains("[USB]") ||
+                    linea.contains("MeasurementActivity") ||
+                    linea.contains("SerialService") ||
+                    linea.contains("HWFatHelper") ||
+                    linea.contains("ECGHelper") ||
+                    linea.contains("UsbOxygenManager")) {
                     return@filter true
                 }
 
@@ -104,7 +116,21 @@ object ErrorLogHelper {
                         !linea.contains("EngineFactory") &&
 
                         // 5. Falsos positivos de USB
-                        !linea.contains("Ignorando desconexión de USB de otro dispositivo")
+                        !linea.contains("Ignorando desconexión de USB de otro dispositivo") &&
+
+                        // 6. Ruido de EncryptedSharedPreferences, Keystore y Tink (AES, BadTag, etc.)
+                        !linea.contains("AndroidKeystoreAesGcm") &&
+                        !linea.contains("AndroidKeysetManager") &&
+                        !linea.contains("AndroidKeyStore") &&
+                        !linea.contains("AEADBadTagException") &&
+                        !linea.contains("KeyStoreException") &&
+                        !linea.contains("InvalidProtocolBufferException") &&
+                        !linea.contains("EncryptedSharedPreferences") &&
+                        !linea.contains("tink", ignoreCase = true) &&
+                        !linea.contains("Signature/MAC verification failed") &&
+                        !linea.contains("BufferAllOutputUntilDoFinalStreamer") &&
+                        !linea.contains("MosiSecureStore: No se pudo usar el almacén cifrado") &&
+                        !linea.contains("EmailSender: ⚠️ No se pudo abrir el almacén cifrado")
             }
 
             val recientes = if (lineasUtiles.size > MAX_LINEAS) lineasUtiles.takeLast(MAX_LINEAS) else lineasUtiles

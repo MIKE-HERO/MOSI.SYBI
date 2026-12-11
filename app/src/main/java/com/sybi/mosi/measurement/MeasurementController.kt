@@ -47,7 +47,7 @@ class MeasurementController(
         commandSentMap.remove(commandType)
     }
 
-    fun sendCommand(commandType: String, delayMs: Long = 500) {
+    fun sendCommand(commandType: String, delayMs: Long = if (commandType == "COMPOSICION") 5000L else 500L) {
         if (commandSentMap[commandType] == true) return
 
         initializationRunnable?.let { handler.removeCallbacks(it) }
@@ -65,7 +65,7 @@ class MeasurementController(
         handler.postDelayed(initializationRunnable!!, delayMs)
     }
 
-    fun forceSendCommand(commandType: String, delayMs: Long = 3000) {
+    fun forceSendCommand(commandType: String, delayMs: Long = if (commandType == "COMPOSICION") 5000L else 3000L) {
         commandSentMap.remove(commandType)
         sendCommand(commandType, delayMs)
     }

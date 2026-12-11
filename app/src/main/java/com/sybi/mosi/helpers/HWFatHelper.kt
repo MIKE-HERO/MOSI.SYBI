@@ -105,6 +105,7 @@ class HWFatHelper(private val context: Context) {
 
     private var alturaPesoCommandSent = false
     private var composicionCommandSent = false
+    private var hasCompletedAlturaPeso = false
     private var hasSentError = false
     private var lastDataTime: Long = 0
     private var errorThread: Thread? = null
@@ -230,6 +231,7 @@ class HWFatHelper(private val context: Context) {
         lastWeightCrudo = null
         lastIMC = null
         alturaPesoCommandSent = false
+        hasCompletedAlturaPeso = false
     }
 
     fun sendStopMeasureCommand(outStream: OutputStream, portPath: String) {
@@ -502,6 +504,7 @@ class HWFatHelper(private val context: Context) {
     }
 
     private fun parseAlturaPesoData(data: ByteArray) {
+        if (hasCompletedAlturaPeso) return
         var index = 0
         while (index < data.size) {
             if ((data[index].toInt() and 0xFF) == 0x28) {
@@ -528,7 +531,9 @@ class HWFatHelper(private val context: Context) {
                                         notificarPesoCrudo(crudo)
                                         sendAlturaPesoResult()
 
-                                        if (crudo > 12.0) {
+                                        val prefs = context.getSharedPreferences("UserPrefs", Context.MODE_PRIVATE)
+                                        val minWeight = prefs.getFloat("scale_step_min_weight", 3.0f).toDouble()
+                                        if (crudo > minWeight) {
                                             notifyScaleStep()
                                         }
                                     }
@@ -561,7 +566,8 @@ class HWFatHelper(private val context: Context) {
     }
 
     private fun sendAlturaPesoResult() {
-        if (lastWeight != null && lastHeight != null) {
+        if (lastWeight != null && lastHeight != null && !hasCompletedAlturaPeso) {
+            hasCompletedAlturaPeso = true
             lastIMC = lastWeight!! / ((lastHeight!! / 100.0) * (lastHeight!! / 100.0))
 
             val intent = Intent("DEVICE_DATA_RECEIVED")
@@ -572,6 +578,10 @@ class HWFatHelper(private val context: Context) {
             LocalBroadcastManager.getInstance(context).sendBroadcast(intent)
 
             Log.d(TAG, "✅ Altura/Peso: $lastHeight cm, $lastWeight kg")
+
+            // ✅ Al finalizar altura y peso, enviar comando de stop
+            val stopIntent = Intent("SEND_STOP_COMMAND").putExtra("command_type", "ALTURA_PESO")
+            LocalBroadcastManager.getInstance(context).sendBroadcast(stopIntent)
         }
     }
 
@@ -893,6 +903,10 @@ class HWFatHelper(private val context: Context) {
         
         // ✅ Enviar progreso final
         sendProgress(100)
+
+        // ✅ Al finalizar composición, enviar comando de stop
+        val stopIntent = Intent("SEND_STOP_COMMAND").putExtra("command_type", "COMPOSICION")
+        LocalBroadcastManager.getInstance(context).sendBroadcast(stopIntent)
 
         // ✅ ENVIAR TODOS LOS RESULTADOS SIN CONDICIONES
         if (mFatData.fatRate <= 0 && mFatData.fat <= 0) {

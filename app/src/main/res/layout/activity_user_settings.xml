@@ -66,16 +66,16 @@
         android:layout_height="match_parent"
         android:layout_weight="1"
         android:orientation="vertical"
-        android:padding="20dp">
+        android:padding="12dp">
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Ajustes de usuario"
-            android:textSize="22sp"
+            android:textSize="20sp"
             android:textColor="#333333"
             android:textStyle="bold"
-            android:layout_marginBottom="20dp"/>
+            android:layout_marginBottom="8dp"/>
 
         <!-- SECCIÓN 1: MÉTODOS DE INICIO DE SESIÓN -->
         <LinearLayout
@@ -84,33 +84,33 @@
             android:orientation="vertical"
             android:background="@drawable/bg_content_card"
             android:elevation="2dp"
-            android:padding="16dp"
-            android:layout_marginBottom="16dp">
+            android:padding="10dp"
+            android:layout_marginBottom="8dp">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Métodos de inicio de sesión"
-                android:textSize="16sp"
+                android:textSize="14sp"
                 android:textStyle="bold"
                 android:textColor="#333333"
-                android:layout_marginBottom="12dp"/>
+                android:layout_marginBottom="6dp"/>
 
             <!-- Facial -->
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:padding="8dp">
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Inicio de sesión facial" android:textSize="15sp" android:textColor="#333333"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:padding="4dp">
+                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Inicio de sesión facial" android:textSize="14sp" android:textColor="#333333"/>
                 <Switch android:id="@+id/switchLoginFace" android:layout_width="wrap_content" android:layout_height="wrap_content"/>
             </LinearLayout>
 
             <!-- Teléfono -->
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:padding="8dp">
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Inicio de sesión con número de teléfono" android:textSize="15sp" android:textColor="#333333"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:padding="4dp">
+                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Inicio de sesión con número de teléfono" android:textSize="14sp" android:textColor="#333333"/>
                 <Switch android:id="@+id/switchLoginPhone" android:layout_width="wrap_content" android:layout_height="wrap_content"/>
             </LinearLayout>
 
             <!-- Tarjeta IC -->
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:padding="8dp">
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Inicio de sesión con tarjeta IC" android:textSize="15sp" android:textColor="#333333"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:padding="4dp">
+                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Inicio de sesión con tarjeta IC" android:textSize="14sp" android:textColor="#333333"/>
                 <Switch android:id="@+id/switchLoginIc" android:layout_width="wrap_content" android:layout_height="wrap_content"/>
             </LinearLayout>
         </LinearLayout>
@@ -122,19 +122,20 @@
             android:orientation="vertical"
             android:background="@drawable/bg_content_card"
             android:elevation="2dp"
-            android:padding="16dp">
+            android:padding="10dp"
+            android:layout_marginBottom="8dp">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Configuración de invitados"
-                android:textSize="16sp"
+                android:textSize="14sp"
                 android:textStyle="bold"
                 android:textColor="#333333"
-                android:layout_marginBottom="12dp"/>
+                android:layout_marginBottom="6dp"/>
 
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:padding="8dp">
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Habilitar el inicio de sesión como invitado" android:textSize="15sp" android:textColor="#333333"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:padding="4dp">
+                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Habilitar inicio de sesión como invitado" android:textSize="14sp" android:textColor="#333333"/>
                 <Switch android:id="@+id/switchGuestEnable" android:layout_width="wrap_content" android:layout_height="wrap_content"/>
             </LinearLayout>
 
@@ -143,26 +144,25 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="8dp"
-                android:layout_marginTop="4dp">
+                android:padding="4dp">
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="ID de usuario web para invitado (idusuarioweb)"
-                    android:textSize="14sp"
+                    android:textSize="12sp"
                     android:textColor="#555555"
-                    android:layout_marginBottom="4dp"/>
+                    android:layout_marginBottom="2dp"/>
 
                 <EditText
                     android:id="@+id/editGuestId"
                     android:layout_width="match_parent"
-                    android:layout_height="48dp"
+                    android:layout_height="40dp"
                     android:hint="Ej. 4721085"
                     android:inputType="number"
                     android:maxLength="15"
-                    android:padding="12dp"
-                    android:textSize="15sp"
+                    android:padding="8dp"
+                    android:textSize="14sp"
                     android:textColor="#333333"/>
             </LinearLayout>
         </LinearLayout>
@@ -174,36 +174,82 @@
             android:orientation="vertical"
             android:background="@drawable/bg_content_card"
             android:elevation="2dp"
-            android:padding="16dp"
-            android:layout_marginTop="16dp">
+            android:padding="10dp">
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Acceso a Login"
-                android:textSize="16sp"
+                android:text="Acceso a Login (Pisada de Báscula)"
+                android:textSize="14sp"
                 android:textStyle="bold"
                 android:textColor="#333333"
-                android:layout_marginBottom="12dp"/>
+                android:layout_marginBottom="6dp"/>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
-                android:padding="8dp">
+                android:padding="4dp">
 
                 <TextView
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="Cambiar a inicio de sesión al pisar la báscula"
-                    android:textSize="15sp"
+                    android:textSize="14sp"
                     android:textColor="#333333"/>
 
                 <Switch
                     android:id="@+id/switchScaleStepEnable"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"/>
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/layoutScaleStepMinWeight"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="4dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Peso mínimo para activar el login (kg)"
+                    android:textSize="12sp"
+                    android:textColor="#555555"
+                    android:layout_marginBottom="2dp"/>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
+
+                    <EditText
+                        android:id="@+id/editScaleStepMinWeight"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:hint="Ej. 3.0"
+                        android:inputType="numberDecimal"
+                        android:maxLength="6"
+                        android:padding="8dp"
+                        android:textSize="14sp"
+                        android:textColor="#333333"/>
+
+                    <Button
+                        android:id="@+id/btnApplyScaleStepWeight"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="8dp"
+                        android:backgroundTint="#0F3E82"
+                        android:paddingHorizontal="16dp"
+                        android:text="Aplicar"
+                        android:textAllCaps="false"
+                        android:textColor="#FFFFFF"
+                        android:textSize="13sp" />
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
 

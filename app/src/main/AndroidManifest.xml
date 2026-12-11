@@ -91,9 +91,9 @@
 
 
 
-        <!-- Pantalla principal -->
+        <!-- Pantalla de carga / inicio (Splash Screen) -->
         <activity
-            android:name=".MainActivity"
+            android:name=".StartupActivity"
             android:exported="true"
             android:theme="@style/Theme.Quiosco">
             <intent-filter>
@@ -102,6 +102,13 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+
+        <!-- Pantalla principal -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Quiosco">
         </activity>
 
         <!-- Todas las Activities internas -->

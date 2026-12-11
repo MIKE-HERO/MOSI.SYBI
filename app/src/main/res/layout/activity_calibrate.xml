@@ -305,7 +305,7 @@
                 android:textColor="#0F3E82"
                 android:layout_marginBottom="8dp" />
 
-            <!-- Instrucciones -->
+            <!-- Instrucciones técnicas de 4 pasos para peso -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -317,7 +317,7 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="📋 PASOS PARA CALIBRAR:"
+                    android:text="📋 PROTOCOLO DE CALIBRACIÓN DE BÁSCULA:"
                     android:textSize="13sp"
                     android:textStyle="bold"
                     android:textColor="#0F3E82"
@@ -326,24 +326,32 @@
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="1️⃣ Vacíe la plataforma y pulse 'Ajustar a Cero'."
-                    android:textSize="13sp"
+                    android:text="1️⃣ Retire todo de la plataforma y toque 'Ajustar a Cero'."
+                    android:textSize="12sp"
                     android:textColor="#1A365D"
-                    android:layout_marginBottom="4dp" />
+                    android:layout_marginBottom="3dp" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="2️⃣ Coloque el peso patrón y pulse 'Medir Peso'."
-                    android:textSize="13sp"
+                    android:text="2️⃣ Realice una medición con la plataforma vacía para confirmar el cero (0.0 kg)."
+                    android:textSize="12sp"
                     android:textColor="#1A365D"
-                    android:layout_marginBottom="4dp" />
+                    android:layout_marginBottom="3dp" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="3️⃣ Introduzca el peso real exacto y pulse 'Calibrar Peso'."
-                    android:textSize="13sp"
+                    android:text="3️⃣ Coloque el objeto o peso patrón en la plataforma y vuelva a pulsar 'Medir Peso'."
+                    android:textSize="12sp"
+                    android:textColor="#1A365D"
+                    android:layout_marginBottom="3dp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="4️⃣ Ingrese el valor real exacto del patrón y toque 'Calibrar Peso'."
+                    android:textSize="12sp"
                     android:textColor="#1A365D" />
             </LinearLayout>
 

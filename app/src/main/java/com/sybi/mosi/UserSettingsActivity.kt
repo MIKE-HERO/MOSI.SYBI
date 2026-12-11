@@ -15,6 +15,7 @@ import android.widget.Switch
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
+import java.util.Locale
 
 class UserSettingsActivity : BaseActivity() {
 
@@ -25,6 +26,7 @@ class UserSettingsActivity : BaseActivity() {
         const val PREF_GUEST_ENABLE = "guest_enable"
         const val PREF_GUEST_ID = "guest_id_usuario_web"
         const val PREF_SCALE_STEP_ENABLE = "scale_step_enable"
+        const val PREF_SCALE_STEP_MIN_WEIGHT = "scale_step_min_weight"
     }
 
     private val allSwitches = mutableListOf<Switch>()
@@ -36,22 +38,27 @@ class UserSettingsActivity : BaseActivity() {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
 
         val sideBar = findViewById<View>(R.id.themeAccentBar)
+        val btnApplyScaleStepWeight = findViewById<View>(R.id.btnApplyScaleStepWeight)
 
         // --- RECEPTOR DE CAMBIO DE COLOR ---
         val colorReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 val newColor = intent.getStringExtra("new_color")
                 if (newColor != null) {
-                    sideBar.setBackgroundColor(Color.parseColor(newColor))
-                    applySwitchTint(Color.parseColor(newColor))
+                    val parsed = Color.parseColor(newColor)
+                    sideBar.setBackgroundColor(parsed)
+                    applySwitchTint(parsed)
+                    btnApplyScaleStepWeight.backgroundTintList = android.content.res.ColorStateList.valueOf(parsed)
                 }
             }
         }
         LocalBroadcastManager.getInstance(this).registerReceiver(colorReceiver, IntentFilter("ACTION_UPDATE_THEME"))
 
         val appPrefs = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
-        val savedColor = appPrefs.getString("BackgroundColor", "#0F3E82")
-        sideBar.setBackgroundColor(Color.parseColor(savedColor))
+        val savedColor = appPrefs.getString("BackgroundColor", "#0F3E82") ?: "#0F3E82"
+        val initialColor = Color.parseColor(savedColor)
+        sideBar.setBackgroundColor(initialColor)
+        btnApplyScaleStepWeight.backgroundTintList = android.content.res.ColorStateList.valueOf(initialColor)
 
         // --- BOTÓN REGRESAR ---
         findViewById<View>(R.id.btnBackUserSettings).setOnClickListener {
@@ -81,9 +88,21 @@ class UserSettingsActivity : BaseActivity() {
             }
         })
 
+        // --- CONFIGURACIÓN DE PESO MÍNIMO PARA PISADA DE BÁSCULA ---
+        val editScaleStepMinWeight = findViewById<EditText>(R.id.editScaleStepMinWeight)
+        val savedMinWeight = prefs.getFloat(PREF_SCALE_STEP_MIN_WEIGHT, 3.0f)
+        editScaleStepMinWeight.setText(String.format(Locale.US, "%.1f", savedMinWeight))
+
+        btnApplyScaleStepWeight.setOnClickListener {
+            val value = editScaleStepMinWeight.text?.toString()?.trim()?.toFloatOrNull() ?: 3.0f
+            val finalVal = if (value > 0f) value else 3.0f
+            prefs.edit().putFloat(PREF_SCALE_STEP_MIN_WEIGHT, finalVal).apply()
+            Toast.makeText(this, "Peso mínimo actualizado a ${String.format(Locale.US, "%.1f", finalVal)} kg", Toast.LENGTH_SHORT).show()
+        }
+
         // Aplicar el color inicial a los switches
-        val initialColor = Color.parseColor(savedColor)
         applySwitchTint(initialColor)
+        btnApplyScaleStepWeight.backgroundTintList = android.content.res.ColorStateList.valueOf(initialColor)
     }
 
     private fun setupSwitch(switchId: Int, prefKey: String, prefs: android.content.SharedPreferences) {
