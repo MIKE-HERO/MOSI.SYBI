@@ -374,6 +374,32 @@ class MosiApiClient(private val context: Context) {
     }
 
     /**
+     * Pregunta si el panel autorizo reactivar esta cabina, y devuelve el codigo
+     * de activacion si lo hizo.
+     *
+     * Va sin token, y tiene que ser asi: esto lo llama precisamente una cabina
+     * que no tiene token. Lo que lo sostiene no es una credencial nuestra, sino
+     * que el servidor no entrega nada mientras un administrador no haya abierto
+     * una ventana para esta serie concreta.
+     *
+     * La serie se pasa desde fuera porque en este punto MosiSecureStore ya no la
+     * tiene: quien llama la busca donde haya quedado.
+     *
+     * Devuelve null cuando no hay nada autorizado, que es el caso normal.
+     */
+    fun consultarReactivacion(numeroSerie: String): String? {
+        val cuerpo = JSONObject()
+            .put("numero_serie", numeroSerie.trim())
+            .put("device_id", MosiSecureStore.deviceId(context))
+            .put("android_id", androidId())
+        val respuesta = post("/api/mosi_reactivacion_entregar.php", cuerpo, authenticated = false)
+        val datos = respuesta.optJSONObject("data") ?: return null
+        if (!datos.optBoolean("autorizada", false)) return null
+        val codigo = datos.optString("codigo_activacion").orEmpty()
+        return codigo.ifBlank { null }
+    }
+
+    /**
      * Pregunta al servidor si hay una orden para esta cabina.
      *
      * Se llama cada 30 s, asi que es a proposito lo mas escueto posible: un

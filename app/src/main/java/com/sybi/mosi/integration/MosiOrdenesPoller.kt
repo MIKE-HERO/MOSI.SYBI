@@ -45,8 +45,17 @@ object MosiOrdenesPoller {
      */
     private const val INTERVALO_TRAS_FALLO_MS = 5 * 60_000L
 
-    /** Y cuando la cabina no esta activada no hay nada que preguntar. */
-    private const val INTERVALO_SIN_ACTIVAR_MS = 10 * 60_000L
+    /**
+     * Ritmo mientras la cabina no tiene token.
+     *
+     * Antes aqui no se preguntaba nada -- sin token no hay nada que consultar --
+     * y por eso una cabina que perdia su activacion se quedaba muda para
+     * siempre. Ahora si hay algo que preguntar: si el panel autorizo
+     * reactivarla. Dos minutos es el compromiso entre que el administrador no
+     * se quede mirando la pantalla y no gastar peticiones en una cabina que
+     * nadie va a reactivar hoy.
+     */
+    private const val INTERVALO_SIN_ACTIVAR_MS = 2 * 60_000L
 
     private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var trabajo: Job? = null
@@ -78,7 +87,18 @@ object MosiOrdenesPoller {
     /** Una consulta. Devuelve cuanto hay que esperar antes de la siguiente. */
     private suspend fun unaVuelta(context: Context): Long {
         if (!MosiSecureStore.estaActivado(context)) {
-            return INTERVALO_SIN_ACTIVAR_MS
+            // Sin token no se puede consultar nada... salvo si el panel
+            // autorizo reactivar esta cabina. Es la unica puerta que le queda.
+            val reactivada = try {
+                ReactivacionRemota.intentar(context)
+            } catch (e: Exception) {
+                Log.d(TAG, "La reactivación no pudo intentarse: ${e.message}")
+                false
+            }
+            // Si quedo activada, se vuelve al ritmo normal sin esperar dos
+            // minutos: lo primero que hace una cabina recien activada es tener
+            // ordenes pendientes que atender.
+            return if (reactivada) INTERVALO_MS else INTERVALO_SIN_ACTIVAR_MS
         }
         val api = MosiApiClient(context)
         val sondeo = try {
