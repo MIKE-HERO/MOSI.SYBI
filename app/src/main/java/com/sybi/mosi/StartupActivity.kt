@@ -21,6 +21,7 @@ class StartupActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "StartupActivity"
+        private const val MIN_LOADING_DURATION_MS = 5000L
     }
 
     private lateinit var tvStartupStatus: TextView
@@ -37,10 +38,12 @@ class StartupActivity : AppCompatActivity() {
     }
 
     private fun startInitialization() {
+        val startTime = System.currentTimeMillis()
+
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                // 1. Conectar puertos seriales
-                updateStatus("Conectando puertos seriales para dispositivos de medición...")
+                // 1. Conectar dispositivos periféricos y puertos seriales
+                updateStatus("Conectando dispositivos periféricos y puertos seriales...")
                 val devicePrefs = getSharedPreferences("DevicePrefs", Context.MODE_PRIVATE)
                 DeviceDefaults.ensureDefaultPorts(devicePrefs)
                 startService(Intent(this@StartupActivity, SerialService::class.java))
@@ -54,7 +57,7 @@ class StartupActivity : AppCompatActivity() {
                 }
                 delay(300)
 
-                // 3. Cargar datos biométricos para el reconocimiento facial
+                // 3. Cargar datos biométricos
                 updateStatus("Cargando datos biométricos para el reconocimiento facial...")
                 if (FaceBiometricsCache.isLoaded()) {
                     // Ya cargado
@@ -67,8 +70,8 @@ class StartupActivity : AppCompatActivity() {
                 }
                 delay(300)
 
-                // 4. Consultar / Sincronizar logo del cliente y verificar conexión con el servidor
-                updateStatus("Consultando logo institucional y conectando con el servidor...")
+                // 4. Comprobando conexión con el servidor y sincronizando datos/logo del cliente
+                updateStatus("Comprobando conexión con el servidor y sincronizando datos del cliente...")
                 val isActivated = MosiSecureStore.estaActivado(this@StartupActivity)
                 if (isActivated) {
                     try {
@@ -81,7 +84,7 @@ class StartupActivity : AppCompatActivity() {
                         }
                         MosiTelemetryWorker.schedule(this@StartupActivity, 0L)
                     } catch (e: Exception) {
-                        Log.w(TAG, "Advertencia al sincronizar logo o verificar latido con servidor: ${e.message}")
+                        Log.w(TAG, "Advertencia al sincronizar o verificar latido con servidor: ${e.message}")
                     }
                 } else {
                     try {
@@ -91,12 +94,16 @@ class StartupActivity : AppCompatActivity() {
                         Log.w(TAG, "Advertencia de conexión con servidor de instalación: ${e.message}")
                     }
                 }
-                delay(400)
 
-                updateStatus("¡Inicialización completada!")
-                delay(300)
+                updateStatus("¡Inicialización completada con éxito!")
 
-                // 5. Transición a MainActivity o Pantalla de Activación si aplica
+                // Asegurar duración mínima de 5 segundos
+                val elapsed = System.currentTimeMillis() - startTime
+                if (elapsed < MIN_LOADING_DURATION_MS) {
+                    delay(MIN_LOADING_DURATION_MS - elapsed)
+                }
+
+                // 5. Transición a MainActivity o Pantalla de Activación
                 withContext(Dispatchers.Main) {
                     val intent = if (MosiSecureStore.estaActivado(this@StartupActivity)) {
                         Intent(this@StartupActivity, MainActivity::class.java)
@@ -110,7 +117,12 @@ class StartupActivity : AppCompatActivity() {
             } catch (e: Throwable) {
                 Log.e(TAG, "Error durante la inicialización en arranque: ${e.message}", e)
                 updateStatus("Error en inicialización: ${e.message}. Continuando...")
-                delay(1500)
+
+                val elapsed = System.currentTimeMillis() - startTime
+                if (elapsed < MIN_LOADING_DURATION_MS) {
+                    delay(MIN_LOADING_DURATION_MS - elapsed)
+                }
+
                 withContext(Dispatchers.Main) {
                     val intent = if (MosiSecureStore.estaActivado(this@StartupActivity)) {
                         Intent(this@StartupActivity, MainActivity::class.java)
