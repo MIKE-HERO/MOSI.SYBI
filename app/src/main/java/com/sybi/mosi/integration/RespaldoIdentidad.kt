@@ -206,16 +206,31 @@ object RespaldoIdentidad {
             // Keystore puede romperse en cualquier momento, tantas veces como
             // quiera. Si la marca frenara tambien este caso, la cabina se
             // recuperaria la primera vez y nunca mas.
+            // Cuando el almacen esta roto y el respaldo no sirve, no hay nada
+            // que restaurar, pero si algo que limpiar: un almacen ilegible
+            // tampoco se puede ESCRIBIR, asi que la cabina no podria activarse
+            // ni tecleando un codigo a mano. Tirarlo no cuesta nada -- lo que
+            // hay dentro es ilegible de todas formas -- y deja el equipo en
+            // condiciones de volver a activarse, solo o con el instalador
+            // delante.
+            val rendirse = {
+                if (almacenRoto) {
+                    Log.w(TAG, "Sin respaldo utilizable: se descarta el almacén ilegible para poder reactivar")
+                    MosiSecureStore.asegurarAlmacenUsable(context)
+                }
+                false
+            }
+
             val file = archivo()
             if (!file.exists()) {
                 Log.d(TAG, "Cabina sin activar y sin respaldo de identidad")
-                return false
+                return rendirse()
             }
-            val json = descifrar(context, file.readText())?.let { JSONObject(it) } ?: return false
+            val json = descifrar(context, file.readText())?.let { JSONObject(it) } ?: return rendirse()
             val token = json.optString("token")
             if (!token.startsWith("MLMOSI_")) {
                 Log.w(TAG, "El respaldo no trae un token valido")
-                return false
+                return rendirse()
             }
 
             // Solo ahora, con el respaldo ya leido y verificado, se tira el
