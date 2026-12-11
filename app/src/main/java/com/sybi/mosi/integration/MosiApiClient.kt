@@ -40,6 +40,20 @@ data class MosiCliente(val id: String, val nombre: String)
 
 class MosiApiException(message: String, val statusCode: Int? = null) : Exception(message)
 
+/**
+ * Que logotipo debe tener esta cabina en su pantalla de inicio.
+ *
+ * No es una orden: viene en cada sondeo y dice el estado deseado, no una
+ * accion. La cabina lo compara con lo que ya aplico y actua solo si cambio.
+ */
+data class LogoInicioRemotoDto(val archivo: String, val url: String)
+
+/** Lo que devuelve un sondeo: lo que hay que hacer y como hay que estar. */
+data class MosiSondeo(
+    val orden: MosiOrden?,
+    val logoInicio: LogoInicioRemotoDto?
+)
+
 /** Una tarea que el panel dejo para esta cabina. Hoy solo hay una clase. */
 data class MosiOrden(
     val tipo: String,
@@ -366,20 +380,31 @@ class MosiApiClient(private val context: Context) {
      * JSON con el numero de serie y una respuesta que casi siempre es
      * "orden": null.
      */
-    fun consultarOrden(): MosiOrden? {
+    fun consultarSondeo(): MosiSondeo {
         val respuesta = post(
             "/api/mosi_orden_consultar.php",
             JSONObject().put("numero_serie", requireSerial()),
             authenticated = true
         )
-        val orden = respuesta.optJSONObject("data")?.optJSONObject("orden") ?: return null
-        val nonce = orden.optString("nonce")
-        if (nonce.isBlank()) return null
-        return MosiOrden(
-            tipo = orden.optString("tipo"),
+        val datos = respuesta.optJSONObject("data")
+
+        val ordenJson = datos?.optJSONObject("orden")
+        val nonce = ordenJson?.optString("nonce").orEmpty()
+        val orden = if (ordenJson == null || nonce.isBlank()) null else MosiOrden(
+            tipo = ordenJson.optString("tipo"),
             nonce = nonce,
-            venceEnSegundos = orden.optLong("vence_en_segundos", 120L)
+            venceEnSegundos = ordenJson.optLong("vence_en_segundos", 120L)
         )
+
+        val logoJson = datos?.optJSONObject("logo_inicio")
+        val archivo = logoJson?.optString("archivo").orEmpty()
+        val url = logoJson?.optString("url").orEmpty()
+        // Solo http(s): esta URL acaba en una descarga. Y las dos partes tienen
+        // que venir, porque el nombre es lo que luego evita redescargar.
+        val logoInicio = if (archivo.isBlank() || !url.startsWith("http", ignoreCase = true)) null
+            else LogoInicioRemotoDto(archivo, url)
+
+        return MosiSondeo(orden, logoInicio)
     }
 
     /**

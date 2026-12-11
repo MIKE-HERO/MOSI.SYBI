@@ -81,8 +81,8 @@ object MosiOrdenesPoller {
             return INTERVALO_SIN_ACTIVAR_MS
         }
         val api = MosiApiClient(context)
-        val orden = try {
-            api.consultarOrden()
+        val sondeo = try {
+            api.consultarSondeo()
         } catch (e: Exception) {
             // Sin ruido: esto corre 2,900 veces al dia y un log por fallo
             // llenaria el archivo en una tarde sin internet.
@@ -90,7 +90,17 @@ object MosiOrdenesPoller {
             return INTERVALO_TRAS_FALLO_MS
         }
 
-        if (orden == null) return INTERVALO_MS
+        // El logo de inicio viene en cada respuesta y casi nunca cambia: se
+        // compara con el aplicado y lo normal es que no haya nada que hacer.
+        try {
+            LogoInicioRemoto.aplicarSiCambio(context, sondeo.logoInicio)
+        } catch (e: Exception) {
+            // Que el logo no se pueda aplicar no puede impedir que la cabina
+            // atienda sus ordenes, que es para lo que existe este sondeo.
+            Log.w(TAG, "No se pudo revisar el logo de inicio: ${e.message}")
+        }
+
+        val orden = sondeo.orden ?: return INTERVALO_MS
 
         Log.d(TAG, "📋 Orden recibida: ${orden.tipo} (${orden.nonce.take(8)}…)")
         when (orden.tipo) {

@@ -32,6 +32,12 @@ object LogoSyncHelper {
     private const val PREFS = "AppPrefs"
     private const val PREF_SLOT_PREFIX = "LogoSlotPreferido_"
 
+    /**
+     * El archivo que el panel eligio para la pantalla de inicio, si hay uno.
+     * Lo escribe LogoInicioRemoto; aqui solo se consulta para no pisarlo.
+     */
+    const val PREF_LOGO_DEL_PANEL = "LogoInicioAplicado"
+
     /** Recuerda que, para este cliente, el logo que debe verse en la app es el del [slot]
      *  dado ("izq" o "der") — para que una futura sincronización (p. ej. al "Guardar") no
      *  lo pise de vuelta con el izquierdo por defecto. */
@@ -48,6 +54,16 @@ object LogoSyncHelper {
     fun sincronizarLogoDeCliente(context: Context, idSucursal: String, idClienteRespaldo: String) {
         val ctx = context.applicationContext
         try {
+            // Si el panel eligio el logo de esta cabina, manda el panel. Sin
+            // esto, cualquiera que entrara a Ajustes y pulsara Guardar lo
+            // pisaria con el izquierdo del cliente, y desde el panel no habria
+            // forma de notarlo: alli seguiria marcado el que ya no se ve.
+            val delPanel = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getString(PREF_LOGO_DEL_PANEL, null)
+            if (!delPanel.isNullOrBlank()) {
+                Log.d(TAG, "El logo lo administra el panel ($delPanel); no se sincroniza con el cliente")
+                return
+            }
             // El idCliente de la sucursal activa es más confiable que el guardado
             // por separado en Ajustes (podría haber quedado desincronizado); si no
             // hay datos de sucursal, se usa el idCliente guardado directamente.
@@ -83,6 +99,18 @@ object LogoSyncHelper {
         } catch (e: Exception) {
             Log.w(TAG, "No se pudo aplicar el logo seleccionado: ${e.message}")
         }
+    }
+
+    /**
+     * Aplica como logo de la app un archivo que ya esta en disco, sin tocar el
+     * slot preferido del cliente.
+     *
+     * Lo usa el logotipo que manda el panel: ahi no se esta eligiendo entre el
+     * izquierdo y el derecho del cliente, sino un archivo cualquiera de su
+     * carpeta, asi que recordar un "slot" no tendria sentido.
+     */
+    fun aplicarArchivo(context: Context, idCliente: String, origenPath: String) {
+        aplicarComoLogoDeApp(context.applicationContext, idCliente, origenPath)
     }
 
     private fun aplicarComoLogoDeApp(ctx: Context, idCliente: String, origenPath: String?) {
