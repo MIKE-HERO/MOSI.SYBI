@@ -49,6 +49,14 @@ class MosiApiException(message: String, val statusCode: Int? = null) : Exception
 data class LogoInicioRemotoDto(val archivo: String, val url: String)
 
 /** Lo que devuelve un sondeo: lo que hay que hacer y como hay que estar. */
+/**
+ * Lo que el servidor entrega cuando el panel autorizo reactivar esta cabina.
+ *
+ * Lleva la serie ademas del codigo porque quien pregunta puede no saberla: es
+ * justo el caso que esto viene a resolver.
+ */
+data class MosiReactivacion(val codigo: String, val numeroSerie: String)
+
 data class MosiSondeo(
     val orden: MosiOrden?,
     val logoInicio: LogoInicioRemotoDto?
@@ -387,7 +395,7 @@ class MosiApiClient(private val context: Context) {
      *
      * Devuelve null cuando no hay nada autorizado, que es el caso normal.
      */
-    fun consultarReactivacion(numeroSerie: String): String? {
+    fun consultarReactivacion(numeroSerie: String): MosiReactivacion? {
         val cuerpo = JSONObject()
             .put("numero_serie", numeroSerie.trim())
             .put("device_id", MosiSecureStore.deviceId(context))
@@ -396,7 +404,10 @@ class MosiApiClient(private val context: Context) {
         val datos = respuesta.optJSONObject("data") ?: return null
         if (!datos.optBoolean("autorizada", false)) return null
         val codigo = datos.optString("codigo_activacion").orEmpty()
-        return codigo.ifBlank { null }
+        if (codigo.isBlank()) return null
+        // La serie viene en la respuesta y manda sobre la que creiamos tener:
+        // una cabina reinstalada pregunta sin saber quien es y la recupera aqui.
+        return MosiReactivacion(codigo, datos.optString("numero_serie").orEmpty().trim())
     }
 
     /**
