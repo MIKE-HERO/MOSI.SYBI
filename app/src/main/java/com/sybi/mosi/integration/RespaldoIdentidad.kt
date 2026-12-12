@@ -52,9 +52,54 @@ object RespaldoIdentidad {
     private const val LARGO_IV = 12
     private const val TAG_BITS = 128
 
-    private fun archivo(): File =
+    /**
+     * La copia de fuera del sandbox. Sobrevive a desinstalar la app, que es
+     * para lo que se invento, pero vive en almacenamiento externo y en Android
+     * 7 eso depende de un permiso que se concede en marcha: hasta que alguien
+     * no pasa por MainActivity y lo acepta, aqui no se puede ni leer ni
+     * escribir.
+     */
+    private fun archivoExterno(): File =
         File(Environment.getExternalStorageDirectory(), CARPETA).apply { mkdirs() }
             .let { File(it, ARCHIVO) }
+
+    /**
+     * La copia de dentro del sandbox.
+     *
+     * No sobrevive a desinstalar, y no pasa nada: para eso esta la de fuera. Lo
+     * que si hace, y la otra no siempre puede, es estar disponible SIEMPRE --
+     * sin permisos, desde el primer instante del arranque -- y sobrevivir
+     * intacta a una actualizacion normal del APK.
+     *
+     * Eso es justo lo que hacia falta: lo que se rompe al actualizar no es el
+     * sandbox, es la llave del Keystore que cifra el almacen. El token se
+     * perdia estando el archivo ahi al lado, y sin este respaldo no habia de
+     * donde recuperarlo. Se cifra con la misma llave derivada del equipo, no
+     * con el Keystore, asi que lo que rompe al almacen no rompe a esto.
+     */
+    private fun archivoInterno(context: Context): File =
+        File(context.filesDir, ARCHIVO)
+
+    /**
+     * El respaldo que haya, mirando primero donde siempre se puede mirar.
+     *
+     * El orden no es casual: la copia interna no necesita permisos, asi que en
+     * un arranque temprano o en una cabina donde nadie acepto el permiso de
+     * almacenamiento es la unica que responde.
+     */
+    private fun leerRespaldo(context: Context): JSONObject? {
+        for (file in listOf(archivoInterno(context), archivoExterno())) {
+            val json = try {
+                if (!file.exists()) null
+                else descifrar(context, file.readText())?.let { JSONObject(it) }
+            } catch (e: Exception) {
+                Log.w(TAG, "No se pudo leer ${file.name} en ${file.parent}: ${e.javaClass.simpleName}")
+                null
+            }
+            if (json != null) return json
+        }
+        return null
+    }
 
     /**
      * Llave derivada del ANDROID_ID del equipo.
@@ -136,8 +181,20 @@ object RespaldoIdentidad {
                     "videoloop_mute",
                     prefs.getBoolean(VideoLoopRemote.PREF_VIDEOLOOP_MEASUREMENT_MUTE, true)
                 )
-            archivo().writeText(cifrar(context, json.toString()))
-            Log.d(TAG, "💾 Identidad respaldada en ${archivo().absolutePath}")
+            val cifrado = cifrar(context, json.toString())
+            // Cada copia en su propio try: que falte el permiso de
+            // almacenamiento externo no puede impedir la copia interna, que es
+            // la que sobrevive a las actualizaciones.
+            var escritas = 0
+            for (file in listOf(archivoInterno(context), archivoExterno())) {
+                try {
+                    file.writeText(cifrado)
+                    escritas++
+                } catch (e: Exception) {
+                    Log.w(TAG, "No se pudo respaldar en ${file.parent}: ${e.javaClass.simpleName}")
+                }
+            }
+            Log.d(TAG, "💾 Identidad respaldada en $escritas de 2 sitios")
         } catch (e: Exception) {
             // Nunca debe tumbar la app ni interrumpir una activacion: perder el
             // respaldo es malo, pero no poder activar la cabina es peor.
@@ -157,6 +214,53 @@ object RespaldoIdentidad {
      * @return true si restauro algo.
      */
     /**
+     * Escribe el respaldo si la cabina esta activada y falta en algun sitio.
+     *
+     * Hasta ahora el respaldo solo se escribia al activar, asi que las cabinas
+     * que llevan meses funcionando --activadas antes de que esto existiera-- no
+     * tenian ninguno. Cuando a una se le rompia el almacen cifrado no habia de
+     * donde recuperarla y acababa en la pantalla de activacion con un tecnico
+     * delante.
+     *
+     * Esto lo arregla sin tocar nada mas: en cada arranque, una cabina sana
+     * deja su copia al dia. Es barato --dos escrituras de un par de kilobytes
+     * cuando falta algo, y ni eso cuando no-- y convierte el respaldo en algo
+     * que de verdad esta ahi el dia que hace falta.
+     *
+     * @return true si escribio algo.
+     */
+    fun respaldarSiHaceFalta(context: Context): Boolean {
+        return try {
+            val token = MosiSecureStore.token(context)
+            if (!token.startsWith("MLMOSI_")) return false
+
+            val interno = archivoInterno(context)
+            val externo = archivoExterno()
+            // Comparar el token y no solo la existencia del archivo: una cabina
+            // reactivada tiene token nuevo y un respaldo que apunta al viejo,
+            // que no serviria para restaurar nada.
+            val alDia = { file: java.io.File ->
+                try {
+                    file.exists() &&
+                        descifrar(context, file.readText())?.let { JSONObject(it) }
+                            ?.optString("token") == token
+                } catch (e: Exception) {
+                    false
+                }
+            }
+            if (alDia(interno) && alDia(externo)) return false
+
+            Log.d(TAG, "El respaldo de identidad falta o va por detrás: se reescribe")
+            guardar(context)
+            true
+        } catch (e: Exception) {
+            // Igual que guardar(): esto nunca puede tumbar un arranque.
+            Log.w(TAG, "No se pudo revisar el respaldo: ${e.javaClass.simpleName}")
+            false
+        }
+    }
+
+    /**
      * El numero de serie que haya en el respaldo, sin restaurar nada mas.
      *
      * Hace falta para la reactivacion desde el panel: una cabina que perdio su
@@ -170,9 +274,7 @@ object RespaldoIdentidad {
      */
     fun serieDelRespaldo(context: Context): String {
         return try {
-            val file = archivo()
-            if (!file.exists()) return ""
-            val json = descifrar(context, file.readText())?.let { JSONObject(it) } ?: return ""
+            val json = leerRespaldo(context) ?: return ""
             json.optString("serial").orEmpty().trim()
         } catch (e: Exception) {
             Log.w(TAG, "No se pudo leer la serie del respaldo: ${e.javaClass.simpleName}")
@@ -206,16 +308,30 @@ object RespaldoIdentidad {
             // Keystore puede romperse en cualquier momento, tantas veces como
             // quiera. Si la marca frenara tambien este caso, la cabina se
             // recuperaria la primera vez y nunca mas.
-            val file = archivo()
-            if (!file.exists()) {
-                Log.d(TAG, "Cabina sin activar y sin respaldo de identidad")
-                return false
+            // Cuando el almacen esta roto y el respaldo no sirve, no hay nada
+            // que restaurar, pero si algo que limpiar: un almacen ilegible
+            // tampoco se puede ESCRIBIR, asi que la cabina no podria activarse
+            // ni tecleando un codigo a mano. Tirarlo no cuesta nada -- lo que
+            // hay dentro es ilegible de todas formas -- y deja el equipo en
+            // condiciones de volver a activarse, solo o con el instalador
+            // delante.
+            val rendirse = {
+                if (almacenRoto) {
+                    Log.w(TAG, "Sin respaldo utilizable: se descarta el almacén ilegible para poder reactivar")
+                    MosiSecureStore.asegurarAlmacenUsable(context)
+                }
+                false
             }
-            val json = descifrar(context, file.readText())?.let { JSONObject(it) } ?: return false
+
+            val json = leerRespaldo(context)
+            if (json == null) {
+                Log.d(TAG, "Cabina sin activar y sin respaldo de identidad")
+                return rendirse()
+            }
             val token = json.optString("token")
             if (!token.startsWith("MLMOSI_")) {
                 Log.w(TAG, "El respaldo no trae un token valido")
-                return false
+                return rendirse()
             }
 
             // Solo ahora, con el respaldo ya leido y verificado, se tira el

@@ -92,6 +92,29 @@ object MosiSecureStore {
         false
     }
 
+    /**
+     * Deja el almacen en condiciones de usarse, aunque sea vacio.
+     *
+     * Si no se puede leer, lo unico que se pierde al tirarlo es contenido que
+     * ya era ilegible: ninguna lectura iba a devolverlo nunca. Lo que no se
+     * pierde es el numero de serie, que vive en DevicePrefs y no pasa por
+     * aqui.
+     *
+     * Importa llamarlo DESPUES de haber intentado restaurar desde el respaldo,
+     * nunca antes: el respaldo trae el token bueno, y tirar el almacen primero
+     * no lo estropea pero deja la cabina vacia si el respaldo resultara
+     * inservible.
+     *
+     * Devuelve si el almacen se puede usar al salir.
+     */
+    fun asegurarAlmacenUsable(context: Context): Boolean {
+        if (almacenLegible(context)) return true
+        if (!descartarAlmacenIlegible(context)) return false
+        val usable = almacenLegible(context)
+        Log.w(TAG, if (usable) "♻️ Almacén cifrado reconstruido y utilizable" else "El almacén sigue sin poder usarse tras descartarlo")
+        return usable
+    }
+
     fun token(context: Context): String = withPrefs(context, "") { it.getString(KEY_TOKEN, "").orEmpty() }
     fun serialActivado(context: Context): String = withPrefs(context, "") { it.getString(KEY_SERIAL, "").orEmpty() }
     fun estaActivado(context: Context): Boolean = token(context).startsWith("MLMOSI_")
