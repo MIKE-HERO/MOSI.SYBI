@@ -92,6 +92,10 @@ class MosiApp : Application() {
         // cifrado no habia de donde recuperarlas. Fuera del hilo principal
         // porque toca disco, y nada de lo que viene detras lo necesita.
         kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+            // Primero recuperar y despues respaldar, no al reves: el respaldo
+            // rutinario ya no borra la contrasena del correo, pero el orden
+            // correcto es que la cabina se recupere antes de volver a escribir.
+            com.sybi.mosi.integration.RespaldoIdentidad.restaurarCorreoSiHaceFalta(this@MosiApp)
             com.sybi.mosi.integration.RespaldoIdentidad.respaldarSiHaceFalta(this@MosiApp)
         }
 
