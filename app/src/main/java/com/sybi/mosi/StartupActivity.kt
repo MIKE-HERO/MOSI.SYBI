@@ -105,7 +105,8 @@ class StartupActivity : AppCompatActivity() {
 
                 // 5. Transición a MainActivity o Pantalla de Activación
                 withContext(Dispatchers.Main) {
-                    val intent = if (MosiSecureStore.estaActivado(this@StartupActivity)) {
+                    val intent = if (com.sybi.mosi.integration.MosiActivationActivity
+                            .puedeContinuarSinActivar(this@StartupActivity)) {
                         Intent(this@StartupActivity, MainActivity::class.java)
                     } else {
                         Intent(this@StartupActivity, com.sybi.mosi.integration.MosiActivationActivity::class.java)
@@ -124,7 +125,8 @@ class StartupActivity : AppCompatActivity() {
                 }
 
                 withContext(Dispatchers.Main) {
-                    val intent = if (MosiSecureStore.estaActivado(this@StartupActivity)) {
+                    val intent = if (com.sybi.mosi.integration.MosiActivationActivity
+                            .puedeContinuarSinActivar(this@StartupActivity)) {
                         Intent(this@StartupActivity, MainActivity::class.java)
                     } else {
                         Intent(this@StartupActivity, com.sybi.mosi.integration.MosiActivationActivity::class.java)
