@@ -115,13 +115,25 @@ object ReactivacionRemota {
      * No lanza nada: la llama el sondeo, que no puede morirse por esto.
      */
     fun intentar(context: Context): Boolean {
-        // Si el almacen cifrado no se puede leer, tampoco se podra escribir, y
-        // activar seria conseguir un token para perderlo en el acto. Ese caso lo
-        // arregla RespaldoIdentidad al arrancar, no esto.
+        // Si el almacen cifrado no se puede leer, tampoco se puede escribir: sin
+        // arreglar eso primero, activar seria conseguir un token para perderlo
+        // en el acto, y hasta teclear el codigo a mano fallaria.
         if (!MosiSecureStore.almacenLegible(context)) {
-            Log.w(TAG, "El almacén cifrado no es legible: la reactivación no podría guardarse")
-            anotar(Estado.ALMACEN_ILEGIBLE)
-            return false
+            // El respaldo va primero. Si trae el token bueno, la cabina queda
+            // restaurada y no hay nada que pedirle al panel.
+            if (RespaldoIdentidad.restaurarSiHaceFalta(context)) {
+                Log.w(TAG, "✅ Cabina restaurada desde el respaldo de identidad")
+                anotar(Estado.ACTIVADA, "restaurada desde el respaldo")
+                return true
+            }
+            // Y si no habia respaldo utilizable, ya se descarto el almacen roto:
+            // queda comprobar que el nuevo si sirve antes de seguir.
+            if (!MosiSecureStore.asegurarAlmacenUsable(context)) {
+                Log.w(TAG, "El almacén cifrado no es legible: la reactivación no podría guardarse")
+                anotar(Estado.ALMACEN_ILEGIBLE)
+                return false
+            }
+            Log.w(TAG, "♻️ Almacén cifrado reconstruido; se continúa con la reactivación")
         }
 
         val serie = serieConocida(context)

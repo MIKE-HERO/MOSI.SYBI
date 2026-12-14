@@ -86,6 +86,15 @@ class MosiApp : Application() {
         // programaria creyendo que no hay cabina.
         com.sybi.mosi.integration.RespaldoIdentidad.restaurarSiHaceFalta(this)
 
+        // Y al reves: una cabina sana deja su copia al dia. Hasta ahora el
+        // respaldo solo se escribia al activar, asi que las que llevan meses
+        // funcionando no tenian ninguno y el dia que se les rompia el almacen
+        // cifrado no habia de donde recuperarlas. Fuera del hilo principal
+        // porque toca disco, y nada de lo que viene detras lo necesita.
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+            com.sybi.mosi.integration.RespaldoIdentidad.respaldarSiHaceFalta(this@MosiApp)
+        }
+
         // Latido periodico de respaldo. La cadena normal se rompe para siempre si el
         // servidor contesta 401/403, y en una cabina desatendida nadie vuelve a la
         // pantalla principal a reactivarla. Esto le pone un suelo de 15 minutos que no
