@@ -142,6 +142,18 @@ object MosiOrdenesPoller {
             }
         }
 
+        // Un video que llevarle al VideoLoop de esta cabina por la red local.
+        // Va antes que la orden y aparte de ella: 'orden' se consume al
+        // entregarla, asi que si compartieran sitio, pedir un diagnostico
+        // cancelaria una carga a medias y al reves.
+        sondeo.videoloopTarea?.let { tarea ->
+            Log.i(TAG, "🎬 El panel pide llevarle ${tarea.nombre} a VideoLoop")
+            PuenteVideoLoop.atender(context, api, tarea)
+            // Enseguida otra vuelta: acaba de cambiar lo que VideoLoop tiene
+            // puesto, y el panel estaria ensenando la lista de antes.
+            return INTERVALO_MS
+        }
+
         val orden = sondeo.orden ?: return INTERVALO_MS
 
         Log.d(TAG, "📋 Orden recibida: ${orden.tipo} (${orden.nonce.take(8)}…)")

@@ -282,6 +282,31 @@ object VideoLoopRemote {
         }
     }
 
+    /**
+     * Manda un archivo que ya esta en disco, sin pasar por el ContentResolver.
+     *
+     * [uploadVideo] trabaja con un Uri porque viene de un selector de archivos.
+     * Cuando el video lo bajo la propia cabina del panel, lo que hay es un
+     * File: envolverlo en un Uri solo para que describe() lo vuelva a abrir
+     * aniade un sitio donde fallar y no aporta nada.
+     */
+    suspend fun uploadFile(
+        context: Context,
+        file: File,
+        replace: Boolean,
+        onProgress: (Int) -> Unit = {},
+    ): Result = withContext(Dispatchers.IO) {
+        if (!file.isFile || file.length() <= 0) {
+            return@withContext Result(false, error = "El archivo no esta o esta vacio")
+        }
+        val mode = if (replace) "replace" else "add"
+        withAutoDiscovery(context) { host, port ->
+            val url = "http://$host:$port/videos?name=${URLEncoder.encode(file.name, "UTF-8")}&mode=$mode"
+            Log.d(TAG, "📤 Enviando video ${file.name} (${file.length()} bytes, $mode) a $url")
+            upload(url, file.length(), { file.inputStream() }, getSavedKey(context), onProgress)
+        }
+    }
+
     // ==========================================
     // EMPAREJAMIENTO AUTOMÁTICO
     // ==========================================

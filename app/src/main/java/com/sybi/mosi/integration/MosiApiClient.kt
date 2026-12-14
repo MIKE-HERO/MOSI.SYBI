@@ -64,7 +64,23 @@ data class MosiSondeo(
      * Clave nueva de VideoLoop, si el panel acaba de enlazar uno con esta
      * cabina. Viene una sola vez: el servidor la borra al entregarla.
      */
-    val videoloopClave: String?
+    val videoloopClave: String?,
+    /** Un video que el panel quiere que esta cabina le lleve a su VideoLoop. */
+    val videoloopTarea: VideoLoopTarea?
+)
+
+/**
+ * Un video que hay que llevarle al VideoLoop de esta cabina.
+ *
+ * Viaja aparte de [MosiOrden] a proposito: esa es de un solo uso y se consume
+ * al entregarla, asi que meter aqui una segunda cosa haria que pedir un
+ * diagnostico cancelara una carga a medias, y al reves.
+ */
+data class VideoLoopTarea(
+    val nonce: String,
+    val nombre: String,
+    val url: String,
+    val reemplazar: Boolean
 )
 
 /** Una tarea que el panel dejo para esta cabina. Hoy solo hay una clase. */
@@ -422,6 +438,23 @@ class MosiApiClient(private val context: Context) {
      * JSON con el numero de serie y una respuesta que casi siempre es
      * "orden": null.
      */
+    /**
+     * Le dice al panel como fue el encargo de llevar un video.
+     *
+     * El id de la cabina lo pone el servidor desde el token: aqui no se sabe,
+     * y mandarlo adivinado solo abriria la puerta a resolver la orden de otra.
+     */
+    fun reportarTareaVideoLoop(nonce: String, ok: Boolean, detalle: String) {
+        post(
+            "/api/videoloop_orden_resultado.php",
+            JSONObject()
+                .put("nonce", nonce)
+                .put("ok", ok)
+                .put("detalle", detalle),
+            authenticated = true
+        )
+    }
+
     fun consultarSondeo(): MosiSondeo {
         val respuesta = post(
             "/api/mosi_orden_consultar.php",
@@ -452,7 +485,22 @@ class MosiApiClient(private val context: Context) {
         val clave = datos?.optString("videoloop_clave").orEmpty().trim()
         val videoloopClave = clave.takeIf { it.length in 4..32 && it.none(Char::isWhitespace) }
 
-        return MosiSondeo(orden, logoInicio, videoloopClave)
+        val tareaJson = datos?.optJSONObject("videoloop_tarea")
+        val tareaNonce = tareaJson?.optString("nonce").orEmpty()
+        val tareaNombre = tareaJson?.optString("nombre").orEmpty()
+        val tareaUrl = tareaJson?.optString("url").orEmpty()
+        // Solo http(s): esta URL acaba en una descarga de cientos de megas, y
+        // un esquema cualquiera ahi seria una puerta abierta.
+        val videoloopTarea = if (tareaNonce.isBlank() || tareaNombre.isBlank() ||
+            !tareaUrl.startsWith("http", ignoreCase = true)
+        ) null else VideoLoopTarea(
+            nonce = tareaNonce,
+            nombre = tareaNombre,
+            url = tareaUrl,
+            reemplazar = tareaJson?.optString("modo") == "replace"
+        )
+
+        return MosiSondeo(orden, logoInicio, videoloopClave, videoloopTarea)
     }
 
     /**
