@@ -496,10 +496,16 @@ class MosiApiClient(private val context: Context) {
                         "🔒 [API] HTTP ${response.code} en $url. Se conserva la activación: " +
                             "puede ser un fallo del servidor y no un token revocado."
                     )
+                    // Se conserva, pero se anota. Sin esto la cabina creia estar
+                    // activada con un token que el servidor ya no acepta, dejaba
+                    // de pedir reactivacion y se quedaba ahi. La anotacion se
+                    // borra sola en cuanto el servidor vuelva a aceptar algo.
+                    MosiSecureStore.marcarTokenRechazado(context)
                 }
                 val error = runCatching { JSONObject(text).optString("error") }.getOrNull()
                 throw MosiApiException(error?.takeIf { it.isNotBlank() } ?: "Servidor MOSI respondió HTTP ${response.code}", response.code)
             }
+            if (authenticated) MosiSecureStore.marcarTokenAceptado(context)
             val json = runCatching { JSONObject(text) }
                 .getOrElse { throw MosiApiException("El servidor MOSI devolvió JSON inválido") }
             val success = when {

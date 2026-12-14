@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKeys
+import com.sybi.mosi.integration.AlmacenLocalCifrado
 import java.io.File
 import java.util.Properties
 import javax.activation.DataHandler
@@ -63,10 +64,30 @@ object EmailSender {
     private fun prefs(context: Context) =
         context.getSharedPreferences("DevicePrefs", Context.MODE_PRIVATE)
 
-    // La contraseña SMTP va cifrada: la llave vive en el Android Keystore del equipo, no en
-    // el APK ni en las prefs. Si el Keystore fallara, se degrada a prefs normales para no
-    // dejar la app sin poder enviar (mejor que romper; el aviso de seguridad ya está dado).
+    /** Archivo del almacen que no depende del Keystore, para cuando ese falle. */
+    private const val SMTP_LOCAL = "SmtpLocal"
+
+    /**
+     * La contrasena SMTP va cifrada: la llave vive en el Android Keystore del
+     * equipo, no en el APK ni en las prefs.
+     *
+     * Cuando el Keystore no esta operativo -- lo que les pasa a estas cabinas
+     * con Android 7.1.2 tras un reinicio o una actualizacion del sistema --
+     * antes se caia a DevicePrefs, que es texto plano: la contrasena del correo
+     * quedaba legible para cualquiera con acceso al equipo, y en silencio.
+     * Ahora se cae a [AlmacenLocalCifrado], que deriva su llave del propio
+     * equipo y por tanto no se rompe por lo mismo. Se sigue pudiendo enviar
+     * correo y no se degrada la proteccion.
+     *
+     * Si el almacen local ya guarda una contrasena, manda el aunque el Keystore
+     * vuelva: si no, la cabina veria un almacen bueno y vacio y se quedaria sin
+     * poder enviar nada hasta que alguien volviera a teclearla.
+     */
     private fun securePrefs(context: Context): SharedPreferences {
+        val local = AlmacenLocalCifrado(context, SMTP_LOCAL)
+        if (runCatching { local.getString(PREF_PASS, "").orEmpty() }.getOrDefault("").isNotBlank()) {
+            return local
+        }
         return try {
             val masterKeyAlias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
             EncryptedSharedPreferences.create(
@@ -76,9 +97,30 @@ object EmailSender {
                 EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
                 EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
             )
-        } catch (e: Exception) {
-            Log.e(TAG, "⚠️ No se pudo abrir el almacén cifrado, se usa prefs normales: ${e.message}")
-            prefs(context)
+        } catch (e: Throwable) {
+            // Throwable y no Exception: por aqui pasa Tink, que al leer un
+            // keyset corrupto lanza cosas que no heredan de Exception.
+            Log.e(TAG, "⚠️ No se pudo abrir el almacén cifrado, se usa el almacén local: ${e.javaClass.simpleName}")
+            rescatarContrasenaEnClaro(context, local)
+            local
+        }
+    }
+
+    /**
+     * Recoge la contrasena que una version anterior pudo dejar en texto plano.
+     *
+     * Mientras el Keystore estuvo roto, guardarConfig escribia la contrasena en
+     * DevicePrefs sin cifrar. Donde eso haya pasado, el archivo sigue ahi con
+     * la contrasena a la vista: se mueve al almacen local y se borra del plano.
+     */
+    private fun rescatarContrasenaEnClaro(context: Context, local: SharedPreferences) {
+        runCatching {
+            val plano = prefs(context)
+            val enClaro = plano.getString(PREF_PASS, "").orEmpty()
+            if (enClaro.isBlank()) return@runCatching
+            local.edit().putString(PREF_PASS, enClaro).apply()
+            plano.edit().remove(PREF_PASS).apply()
+            Log.w(TAG, "🔐 Contraseña SMTP que estaba en texto plano movida al almacén local")
         }
     }
 

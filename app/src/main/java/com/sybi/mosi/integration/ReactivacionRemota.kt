@@ -121,7 +121,13 @@ object ReactivacionRemota {
         if (!MosiSecureStore.almacenLegible(context)) {
             // El respaldo va primero. Si trae el token bueno, la cabina queda
             // restaurada y no hay nada que pedirle al panel.
-            if (RespaldoIdentidad.restaurarSiHaceFalta(context)) {
+            // Ojo con dar por buena la restauracion: el respaldo guarda el
+            // token que la cabina tenia, y si el panel autorizo reactivarla es
+            // porque revoco justo ese. Restaurarlo y cantar victoria dejaba la
+            // cabina fuera de la pantalla de activacion con un token muerto.
+            if (RespaldoIdentidad.restaurarSiHaceFalta(context) &&
+                MosiSecureStore.activacionUtilizable(context)
+            ) {
                 Log.w(TAG, "✅ Cabina restaurada desde el respaldo de identidad")
                 anotar(Estado.ACTIVADA, "restaurada desde el respaldo")
                 return true
@@ -198,7 +204,10 @@ object ReactivacionRemota {
         // no depende del Keystore: explica por si sola una cabina que perdio su
         // token sin que nadie tocara nada.
         val almacen = if (MosiSecureStore.usandoAlmacenLocal()) " · Almacén local (Keystore no operativo)" else ""
-        return "$identidad · Reactivación: ${frase(ultimo)}$almacen"
+        // Tener token y que sirva no es lo mismo, y es la diferencia que
+        // explica una cabina que parece activada y el panel da por muerta.
+        val rechazado = if (MosiSecureStore.tokenRechazado(context)) " · El servidor rechaza este token" else ""
+        return "$identidad · Reactivación: ${frase(ultimo)}$rechazado$almacen"
     }
 
     /**
