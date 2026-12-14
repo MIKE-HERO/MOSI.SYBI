@@ -189,6 +189,71 @@ object MosiSecureStore {
         return usable
     }
 
+    // ───────── Token rechazado por el servidor ─────────
+    //
+    // Tener token y tener un token que sirva no es lo mismo. Si el panel
+    // reactiva una cabina, revoca el token anterior -- y ese anterior es justo
+    // el que guarda el respaldo de identidad. Una cabina que lo restaure se
+    // cree activada, deja de pedir reactivacion y se queda muerta con el panel
+    // diciendo "Token rechazado" sin que nadie entienda por que.
+    //
+    // Se guarda una huella del token rechazado, no el token: basta para saber
+    // si el que hay ahora es el que el servidor ya rechazo, y un token nuevo
+    // deja de coincidir solo, sin tener que acordarse de limpiar nada.
+    //
+    // Va en DevicePrefs, en claro, porque es un hash y porque tiene que poder
+    // leerse aunque el almacen cifrado este roto, que es cuando mas falta hace.
+    private const val PREFS_PLANAS = "DevicePrefs"
+    private const val KEY_HUELLA_RECHAZADO = "token_rechazado_huella"
+
+    private fun huella(token: String): String =
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(token.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+            .take(16)
+
+    private fun planas(context: Context): SharedPreferences =
+        context.applicationContext.getSharedPreferences(PREFS_PLANAS, Context.MODE_PRIVATE)
+
+    /** El servidor acaba de rechazar el token que tenemos puesto. */
+    fun marcarTokenRechazado(context: Context) {
+        val token = token(context)
+        if (token.isBlank()) return
+        runCatching { planas(context).edit().putString(KEY_HUELLA_RECHAZADO, huella(token)).apply() }
+        Log.w(TAG, "🚫 El servidor rechazó este token: la cabina volverá a pedir reactivación")
+    }
+
+    /** El servidor acaba de aceptar el token: lo que hubiera anotado ya no vale. */
+    fun marcarTokenAceptado(context: Context) {
+        runCatching {
+            val guardada = planas(context).getString(KEY_HUELLA_RECHAZADO, null)
+            if (guardada != null) {
+                planas(context).edit().remove(KEY_HUELLA_RECHAZADO).apply()
+                Log.i(TAG, "El servidor vuelve a aceptar el token")
+            }
+        }
+    }
+
+    /** Si el token que hay puesto es uno que el servidor ya rechazo. */
+    fun tokenRechazado(context: Context): Boolean {
+        val token = token(context)
+        if (token.isBlank()) return false
+        val guardada = runCatching { planas(context).getString(KEY_HUELLA_RECHAZADO, null) }
+            .getOrNull() ?: return false
+        return guardada == huella(token)
+    }
+
+    /**
+     * Si la cabina puede trabajar con lo que tiene.
+     *
+     * Distinto de [estaActivado], que solo mira si hay un token guardado. Lo
+     * usa quien decide si hay que seguir pidiendo reactivacion; NO quien decide
+     * si mostrar la pantalla de activacion, porque un 401 pasajero del servidor
+     * sacaria de servicio a toda la flota.
+     */
+    fun activacionUtilizable(context: Context): Boolean =
+        estaActivado(context) && !tokenRechazado(context)
+
     fun token(context: Context): String = withPrefs(context, "") { it.getString(KEY_TOKEN, "").orEmpty() }
     fun serialActivado(context: Context): String = withPrefs(context, "") { it.getString(KEY_SERIAL, "").orEmpty() }
     fun estaActivado(context: Context): Boolean = token(context).startsWith("MLMOSI_")

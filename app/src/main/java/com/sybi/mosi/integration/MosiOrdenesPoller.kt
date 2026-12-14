@@ -86,9 +86,15 @@ object MosiOrdenesPoller {
 
     /** Una consulta. Devuelve cuanto hay que esperar antes de la siguiente. */
     private suspend fun unaVuelta(context: Context): Long {
-        if (!MosiSecureStore.estaActivado(context)) {
+        if (!MosiSecureStore.activacionUtilizable(context)) {
             // Sin token no se puede consultar nada... salvo si el panel
             // autorizo reactivar esta cabina. Es la unica puerta que le queda.
+            //
+            // Se mira activacionUtilizable y no estaActivado porque tener un
+            // token no sirve de nada si el servidor lo rechaza: una cabina que
+            // restauro del respaldo el token que el panel acababa de revocar se
+            // creia activada y dejaba de pedir nada. Desde fuera parecia que
+            // habia dejado de intentarlo por su cuenta.
             val reactivada = try {
                 ReactivacionRemota.intentar(context)
             } catch (e: Exception) {
