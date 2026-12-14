@@ -67,7 +67,11 @@ object MosiSecureStore {
         }
         return try {
             cifradasConKeystore(context)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Throwable y no Exception a proposito: por aqui pasa Tink, que al
+            // leer un keyset corrupto lanza cosas como "Protocol message
+            // contained an invalid tag (zero)", y no todas heredan de Exception.
+            // Dejar escapar una sola deja la cabina muerta.
             modoLocal = true
             Log.e(
                 TAG,
@@ -80,7 +84,7 @@ object MosiSecureStore {
     // Evita cualquier respaldo en SharedPreferences sin cifrar si el Keystore falla.
     private fun <T> withPrefs(context: Context, fallback: T, block: (SharedPreferences) -> T): T = try {
         block(prefs(context))
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
         Log.e(TAG, "No se pudo usar el almacén cifrado: ${e.javaClass.simpleName}: ${e.message}")
         fallback
     }
@@ -107,7 +111,7 @@ object MosiSecureStore {
         if (modoLocal) throw IllegalStateException("ya se esta usando el almacén local")
         cifradasConKeystore(context).getString(KEY_TOKEN, null)
         true
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
         Log.e(TAG, "🔒 El almacén cifrado NO es legible: ${e.javaClass.simpleName}: ${e.message}")
         false
     }
