@@ -11,6 +11,7 @@ import java.util.UUID
 object MosiSecureStore {
     private const val TAG = "MosiSecureStore"
     private const val FILE_NAME = "MosiIntegrationSecure"
+    private const val FILE_LOCAL = "MosiIntegrationLocal"
     private const val KEY_TOKEN = "cabina_token"
     private const val KEY_SERIAL = "activated_serial"
     private const val KEY_DEVICE_ID = "stable_device_id"
@@ -24,7 +25,14 @@ object MosiSecureStore {
     private const val KEY_UPDATE_REQUEST_ID = "pending_update_request_id"
     private const val KEY_VIDEOLOOP_KEY = "videoloop_key"
 
-    private fun prefs(context: Context): SharedPreferences {
+    /** Marca, mientras el proceso vive, que el Keystore ya fallo y no hay que reintentarlo. */
+    @Volatile
+    private var modoLocal = false
+
+    /** Si la cabina esta funcionando con el almacen que no depende del Keystore. */
+    fun usandoAlmacenLocal(): Boolean = modoLocal
+
+    private fun cifradasConKeystore(context: Context): SharedPreferences {
         val alias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
         return EncryptedSharedPreferences.create(
             FILE_NAME,
@@ -33,6 +41,40 @@ object MosiSecureStore {
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
+    }
+
+    /**
+     * El almacen que toque, sin que el resto del archivo tenga que enterarse.
+     *
+     * Lo normal sigue siendo el de siempre, cifrado con el Keystore. Cuando ese
+     * no se puede abrir -- que es lo que le pasa a estas cabinas tras un
+     * reinicio o una actualizacion del sistema -- se usa [AlmacenLocalCifrado],
+     * que deriva su llave del equipo y por tanto no se rompe por lo mismo.
+     *
+     * El orden importa en un caso concreto: si el almacen local ya guarda un
+     * token, manda el, aunque el Keystore vuelva a funcionar. Si no, una cabina
+     * que se reactivo en modo local veria de golpe un almacen bueno y vacio y
+     * se creeria sin activar.
+     */
+    private fun prefs(context: Context): SharedPreferences {
+        val local = AlmacenLocalCifrado(context, FILE_LOCAL)
+        if (modoLocal) return local
+        if (runCatching { local.getString(KEY_TOKEN, "").orEmpty() }
+                .getOrDefault("").startsWith("MLMOSI_")) {
+            modoLocal = true
+            Log.w(TAG, "El token vive en el almacén local: se sigue usando ese")
+            return local
+        }
+        return try {
+            cifradasConKeystore(context)
+        } catch (e: Exception) {
+            modoLocal = true
+            Log.e(
+                TAG,
+                "El Keystore no sirve (${e.javaClass.simpleName}): se pasa al almacén local"
+            )
+            local
+        }
     }
 
     // Evita cualquier respaldo en SharedPreferences sin cifrar si el Keystore falla.
@@ -58,7 +100,12 @@ object MosiSecureStore {
      * todas las lecturas fallan aunque el archivo siga completo.
      */
     fun almacenLegible(context: Context): Boolean = try {
-        prefs(context).getString(KEY_TOKEN, null)
+        // A proposito se pregunta por el almacen del Keystore, no por prefs():
+        // prefs() ya sabe caerse al almacen local y responderia que si siempre.
+        // Quien llama a esto necesita saber si el Keystore esta roto, que es lo
+        // que decide si hay que restaurar la identidad desde el respaldo.
+        if (modoLocal) throw IllegalStateException("ya se esta usando el almacén local")
+        cifradasConKeystore(context).getString(KEY_TOKEN, null)
         true
     } catch (e: Exception) {
         Log.e(TAG, "🔒 El almacén cifrado NO es legible: ${e.javaClass.simpleName}: ${e.message}")
@@ -79,7 +126,16 @@ object MosiSecureStore {
             java.io.File(context.applicationInfo.dataDir, "shared_prefs"),
             "$FILE_NAME.xml"
         )
-        val borrado = !archivo.exists() || archivo.delete()
+        // Borrar el XML no basta: Android guarda una instancia de ese archivo en
+        // memoria por proceso, y esa copia sigue trayendo el contenido viejo --
+        // incluida la llave de Tink -- que con una llave maestra nueva ya no se
+        // puede descifrar. Sin soltarla, reconstruir el almacen fallaba siempre
+        // hasta reiniciar la app. deleteSharedPreferences hace las dos cosas.
+        runCatching { archivo.delete() }
+        val borrado = runCatching {
+            context.applicationContext.deleteSharedPreferences(FILE_NAME)
+        }.getOrDefault(false) || !archivo.exists()
+
         val alias = MasterKeys.AES256_GCM_SPEC.keystoreAlias
         runCatching {
             java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -109,9 +165,23 @@ object MosiSecureStore {
      */
     fun asegurarAlmacenUsable(context: Context): Boolean {
         if (almacenLegible(context)) return true
-        if (!descartarAlmacenIlegible(context)) return false
-        val usable = almacenLegible(context)
-        Log.w(TAG, if (usable) "♻️ Almacén cifrado reconstruido y utilizable" else "El almacén sigue sin poder usarse tras descartarlo")
+        descartarAlmacenIlegible(context)
+        if (almacenLegible(context)) {
+            Log.w(TAG, "♻️ Almacén cifrado reconstruido y utilizable")
+            return true
+        }
+        // El Keystore de este equipo no esta operativo y no hay forma de
+        // arreglarlo desde dentro de la app. Antes esto era el final del camino:
+        // la cabina no podia leer ni escribir su token, asi que no se reactivaba
+        // sola ni tecleando un codigo. Ahora se sigue adelante sin el.
+        modoLocal = true
+        val usable = runCatching { prefs(context).getString(KEY_TOKEN, null); true }
+            .getOrDefault(false)
+        Log.w(
+            TAG,
+            if (usable) "El Keystore no sirve: se continúa con el almacén local"
+            else "Ni el Keystore ni el almacén local funcionan en este equipo"
+        )
         return usable
     }
 

@@ -194,7 +194,11 @@ object ReactivacionRemota {
         } else {
             "Serie $serie (${origenDeLaSerie(context)})"
         }
-        return "$identidad · Reactivación: ${frase(ultimo)}"
+        // Que se vea en pantalla cuando la cabina esta tirando del almacen que
+        // no depende del Keystore: explica por si sola una cabina que perdio su
+        // token sin que nadie tocara nada.
+        val almacen = if (MosiSecureStore.usandoAlmacenLocal()) " · Almacén local (Keystore no operativo)" else ""
+        return "$identidad · Reactivación: ${frase(ultimo)}$almacen"
     }
 
     /**
@@ -205,7 +209,8 @@ object ReactivacionRemota {
     internal fun frase(intento: Intento, ahora: Long = System.currentTimeMillis()): String {
         val estado = when (intento.estado) {
             Estado.SIN_INTENTAR -> "esperando la primera consulta"
-            Estado.ALMACEN_ILEGIBLE -> "el almacén cifrado no es legible; no se puede reactivar"
+            Estado.ALMACEN_ILEGIBLE ->
+                "este equipo no puede guardar su activación (ni el Keystore ni el almacén local)"
             Estado.SIN_IDENTIDAD -> "el servidor no reconoce a esta cabina"
             Estado.SIN_RESPUESTA -> "sin respuesta del servidor" +
                 (if (intento.detalle.isBlank()) "" else " (${intento.detalle})")

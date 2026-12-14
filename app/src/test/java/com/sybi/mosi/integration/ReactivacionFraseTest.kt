@@ -35,7 +35,11 @@ class ReactivacionFraseTest {
     @Test
     fun `el almacen ilegible se nombra, que es el caso que nadie adivina`() {
         val frase = ReactivacionRemota.frase(Intento(Estado.ALMACEN_ILEGIBLE, "", ahora - 5_000L), ahora)
-        assertTrue(frase.contains("almacén cifrado"))
+        // Ya no basta con decir "no es legible": ahora que hay un almacen de
+        // respaldo, este estado solo aparece si han fallado los dos, y la frase
+        // tiene que decirlo o manda a mirar donde no es.
+        assertTrue(frase.contains("Keystore"))
+        assertTrue(frase.contains("almacén local"))
         assertTrue(frase.endsWith("hace 5 s"))
     }
 
