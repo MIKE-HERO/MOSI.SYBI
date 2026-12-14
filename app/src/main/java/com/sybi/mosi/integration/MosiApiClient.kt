@@ -59,7 +59,12 @@ data class MosiReactivacion(val codigo: String, val numeroSerie: String)
 
 data class MosiSondeo(
     val orden: MosiOrden?,
-    val logoInicio: LogoInicioRemotoDto?
+    val logoInicio: LogoInicioRemotoDto?,
+    /**
+     * Clave nueva de VideoLoop, si el panel acaba de enlazar uno con esta
+     * cabina. Viene una sola vez: el servidor la borra al entregarla.
+     */
+    val videoloopClave: String?
 )
 
 /** Una tarea que el panel dejo para esta cabina. Hoy solo hay una clase. */
@@ -441,7 +446,13 @@ class MosiApiClient(private val context: Context) {
         val logoInicio = if (archivo.isBlank() || !url.startsWith("http", ignoreCase = true)) null
             else LogoInicioRemotoDto(archivo, url)
 
-        return MosiSondeo(orden, logoInicio)
+        // RemoteAuth de VideoLoop admite de 4 a 32 caracteres sin espacios: lo
+        // que no cumpla eso no lo aceptaria, asi que se descarta aqui antes de
+        // pisar la clave buena que ya tiene la cabina.
+        val clave = datos?.optString("videoloop_clave").orEmpty().trim()
+        val videoloopClave = clave.takeIf { it.length in 4..32 && it.none(Char::isWhitespace) }
+
+        return MosiSondeo(orden, logoInicio, videoloopClave)
     }
 
     /**
