@@ -1,6 +1,8 @@
 package com.sybi.mosi.integration
 
+import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import android.graphics.Color
 import android.provider.Settings
 import android.util.Patterns
@@ -32,7 +34,21 @@ class MosiActivationActivity : BaseActivity() {
          * FLAG DE PRUEBAS:
          * Cambiar a `false` antes de lanzar a producción para hacer obligatoria la activación.
          */
+        private const val TAG = "MosiActivacion"
         private const val ALLOW_SKIP_ACTIVATION = true
+
+        /**
+         * Se marca cuando alguien pulsa "Omitir activacion".
+         * Vive solo mientras el proceso sigue vivo: a proposito no se guarda en disco,
+         * para que un reinicio vuelva a exigir la activacion.
+         */
+        @Volatile
+        var activacionOmitida: Boolean = false
+            private set
+
+        /** Para que StartupActivity y MainActivity sepan si pueden seguir adelante. */
+        fun puedeContinuarSinActivar(context: android.content.Context): Boolean =
+            MosiSecureStore.estaActivado(context) || activacionOmitida
     }
 
     private lateinit var api: MosiApiClient
@@ -92,7 +108,7 @@ class MosiActivationActivity : BaseActivity() {
         val btnSkip = findViewById<Button>(R.id.btnSkipActivation)
         if (ALLOW_SKIP_ACTIVATION) {
             btnSkip.visibility = View.VISIBLE
-            btnSkip.setOnClickListener { finish() }
+            btnSkip.setOnClickListener { omitirActivacion() }
         } else {
             btnSkip.visibility = View.GONE
         }
@@ -102,8 +118,10 @@ class MosiActivationActivity : BaseActivity() {
         back.setOnClickListener { if (currentStep > 1) showStep(currentStep - 1) else showStep(1) }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (MosiSecureStore.estaActivado(this@MosiActivationActivity) || ALLOW_SKIP_ACTIVATION) {
+                if (MosiSecureStore.estaActivado(this@MosiActivationActivity)) {
                     finish()
+                } else if (ALLOW_SKIP_ACTIVATION) {
+                    omitirActivacion()
                 } else {
                     showError("La cabina debe activarse antes de usar MOSI.")
                 }
@@ -111,6 +129,26 @@ class MosiActivationActivity : BaseActivity() {
         })
         showStep(1)
         checkAdminConnection()
+    }
+
+    /**
+     * Sale de la pantalla de activacion sin activar.
+     *
+     * No basta con finish(): StartupActivity es la pantalla de inicio del equipo
+     * (HOME en el manifiesto), asi que al quedarse la pila vacia el sistema la vuelve
+     * a lanzar, no encuentra activacion y devuelve aqui. Hay que llevar a MainActivity
+     * a mano y dejar dicho que se omitio, o rebota igual.
+     */
+    private fun omitirActivacion() {
+        activacionOmitida = true
+        Log.w(TAG, "Activacion omitida a mano; se continua sin activar hasta el proximo reinicio")
+        if (isTaskRoot) {
+            // Se llego aqui desde el arranque, que ya se cerro: no hay nada detras.
+            val intent = Intent(this, com.sybi.mosi.MainActivity::class.java)
+            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            startActivity(intent)
+        }
+        finish()
     }
 
     private fun checkAdminConnection() {

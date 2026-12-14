@@ -112,7 +112,7 @@ class MainActivity : BaseActivity() {
         setContentView(R.layout.activity_main)
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
 
-        if (!com.sybi.mosi.integration.MosiSecureStore.estaActivado(this)) {
+        if (!com.sybi.mosi.integration.MosiActivationActivity.puedeContinuarSinActivar(this)) {
             startActivity(Intent(this, com.sybi.mosi.integration.MosiActivationActivity::class.java))
         }
 
