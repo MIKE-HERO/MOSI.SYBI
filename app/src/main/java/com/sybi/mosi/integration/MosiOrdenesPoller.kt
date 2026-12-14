@@ -126,6 +126,22 @@ object MosiOrdenesPoller {
             Log.w(TAG, "No se pudo revisar el logo de inicio: ${e.message}")
         }
 
+        // Clave nueva de VideoLoop. Viene una sola vez, cuando el panel acaba
+        // de enlazar uno: el servidor la borra al entregarla. Sin esto la
+        // cabina se quedaria con la clave vieja y perderia el control de la
+        // pantalla secundaria -- ni sus ordenes pasarian ni la encontraria al
+        // buscarla, porque la busqueda va por la huella de la clave.
+        sondeo.videoloopClave?.let { clave ->
+            try {
+                if (com.sybi.mosi.VideoLoopRemote.getSavedKey(context) != clave) {
+                    com.sybi.mosi.VideoLoopRemote.saveKey(context, clave)
+                    Log.i(TAG, "🔑 Clave de VideoLoop actualizada desde el panel")
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "No se pudo guardar la clave de VideoLoop: ${e.message}")
+            }
+        }
+
         val orden = sondeo.orden ?: return INTERVALO_MS
 
         Log.d(TAG, "📋 Orden recibida: ${orden.tipo} (${orden.nonce.take(8)}…)")
