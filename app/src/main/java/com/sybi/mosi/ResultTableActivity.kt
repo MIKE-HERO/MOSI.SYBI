@@ -1,32 +1,31 @@
 package com.sybi.mosi
 
 import android.app.AlertDialog
-import android.app.Dialog
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.util.Log
 import android.view.View
-import android.view.Window
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.CheckBox
-import android.widget.ImageView
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.sybi.mosi.database.AppDatabase
+import com.sybi.mosi.database.Paciente
 import com.sybi.mosi.database.Resultado
 import com.sybi.mosi.repository.MedicionesSender
 import kotlinx.coroutines.runBlocking
 import java.io.File
+import java.util.Locale
 
 class ResultTableActivity : BaseActivity() {
 
@@ -34,17 +33,27 @@ class ResultTableActivity : BaseActivity() {
         private const val TAG = "ResultTableActivity"
     }
 
+    data class ResultadoItem(
+        val resultado: Resultado,
+        val paciente: Paciente?,
+        val nombrePaciente: String
+    )
+
     private lateinit var resultsContainer: LinearLayout
     private lateinit var topBar: View
     private lateinit var btnResend: Button
     private lateinit var btnViewEcg: Button
     private lateinit var btnDelete: Button
+    private lateinit var etSearchKeyword: EditText
 
     // ✅ Multi-selección: guardamos los ids de resultado seleccionados
     private val seleccionados = mutableSetOf<Long>()
 
     // Cache de resultados actualmente en pantalla (para acceder por id)
     private var resultadosCache: List<Resultado> = emptyList()
+
+    private val allResultadosItems = mutableListOf<ResultadoItem>()
+    private val filteredResultadosItems = mutableListOf<ResultadoItem>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,6 +65,15 @@ class ResultTableActivity : BaseActivity() {
         btnResend = findViewById(R.id.btnResend)
         btnViewEcg = findViewById(R.id.btnViewEcg)
         btnDelete = findViewById(R.id.btnDelete)
+        etSearchKeyword = findViewById(R.id.etSearchKeyword)
+
+        etSearchKeyword.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                filterResults(s?.toString() ?: "")
+            }
+        })
 
         val savedColor = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
             .getString("BackgroundColor", "#0F3E82") ?: "#0F3E82"
@@ -80,7 +98,11 @@ class ResultTableActivity : BaseActivity() {
     }
 
     private fun applyColorTheme(colorHex: String) {
-        topBar.setBackgroundColor(Color.parseColor(colorHex))
+        val color = Color.parseColor(colorHex)
+        topBar.setBackgroundColor(color)
+        btnResend.backgroundTintList = android.content.res.ColorStateList.valueOf(color)
+        btnViewEcg.backgroundTintList = android.content.res.ColorStateList.valueOf(color)
+        btnDelete.backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#E53935"))
         findViewById<View>(android.R.id.content)
             .setBackgroundColor(Color.parseColor("#F5F5F5"))
     }
@@ -94,35 +116,78 @@ class ResultTableActivity : BaseActivity() {
             runBlocking {
                 val resultados = resultadoDao.obtenerTodosLosResultados()
 
-                // Cache de nombres por id_local
-                val nombres = mutableMapOf<Long, String>()
+                val items = mutableListOf<ResultadoItem>()
                 for (r in resultados) {
-                    if (r.id_local != 0L && !nombres.containsKey(r.id_local)) {
-                        val p = pacienteDao.obtenerPacientePorIdLocal(r.id_local)
-                        nombres[r.id_local] = if (p != null) {
-                            "${p.nombre} ${p.apellido_paterno}".trim()
-                        } else "(Desconocido)"
-                    }
+                    val paciente = if (r.id_local != 0L) {
+                        pacienteDao.obtenerPacientePorIdLocal(r.id_local)
+                    } else null
+
+                    val nombrePaciente = if (paciente != null) {
+                        "${paciente.nombre} ${paciente.apellido_paterno} ${paciente.apellido_materno}".trim()
+                    } else if (r.id_local != 0L) {
+                        "(Desconocido)"
+                    } else "(Invitado)"
+
+                    items.add(ResultadoItem(r, paciente, nombrePaciente))
                 }
 
                 runOnUiThread {
-                    resultadosCache = resultados
-                    // Limpiar selección de ids que ya no existen
-                    val idsExistentes = resultados.map { it.id_resultado }.toSet()
-                    seleccionados.retainAll(idsExistentes)
-                    renderResults(resultados, nombres)
+                    allResultadosItems.clear()
+                    allResultadosItems.addAll(items)
+                    filterResults(etSearchKeyword.text.toString())
                 }
             }
         }.start()
     }
 
-    private fun renderResults(
-        resultados: List<Resultado>,
-        nombres: Map<Long, String>
-    ) {
+    private fun filterResults(query: String) {
+        filteredResultadosItems.clear()
+        val trimmed = query.trim().lowercase(Locale.getDefault())
+
+        if (trimmed.isEmpty()) {
+            filteredResultadosItems.addAll(allResultadosItems)
+        } else {
+            for (item in allResultadosItems) {
+                val r = item.resultado
+                val p = item.paciente
+
+                val nombrePaciente = item.nombrePaciente.lowercase(Locale.getDefault())
+                val curp = p?.curp?.lowercase(Locale.getDefault()) ?: ""
+                val telefono = p?.telefono?.lowercase(Locale.getDefault()) ?: ""
+                val folio = p?.folio?.lowercase(Locale.getDefault()) ?: ""
+                val tarjeta = p?.tarjetaIc?.lowercase(Locale.getDefault()) ?: ""
+                val correo = p?.correo?.lowercase(Locale.getDefault()) ?: ""
+                val fecha = r.fecha_medicion.lowercase(Locale.getDefault())
+                val idLocalStr = r.id_local.toString()
+                val idWebStr = r.id_usuario_web.toString()
+                val idResStr = r.id_resultado.toString()
+
+                if (nombrePaciente.contains(trimmed) ||
+                    curp.contains(trimmed) ||
+                    telefono.contains(trimmed) ||
+                    folio.contains(trimmed) ||
+                    tarjeta.contains(trimmed) ||
+                    correo.contains(trimmed) ||
+                    fecha.contains(trimmed) ||
+                    idLocalStr.contains(trimmed) ||
+                    idWebStr.contains(trimmed) ||
+                    idResStr.contains(trimmed)) {
+                    filteredResultadosItems.add(item)
+                }
+            }
+        }
+
+        resultadosCache = filteredResultadosItems.map { it.resultado }
+        val idsExistentes = resultadosCache.map { it.id_resultado }.toSet()
+        seleccionados.retainAll(idsExistentes)
+        renderResults(filteredResultadosItems)
+        actualizarBotones()
+    }
+
+    private fun renderResults(items: List<ResultadoItem>) {
         resultsContainer.removeAllViews()
 
-        if (resultados.isEmpty()) {
+        if (items.isEmpty()) {
             resultsContainer.addView(TextView(this).apply {
                 text = "No hay resultados registrados"
                 textSize = 18f
@@ -137,12 +202,11 @@ class ResultTableActivity : BaseActivity() {
             return
         }
 
-        var contador = resultados.size
+        var contador = items.size
 
-        for (resultado in resultados) {
-            val nombrePaciente = if (resultado.id_local != 0L) {
-                nombres[resultado.id_local] ?: "(Desconocido)"
-            } else "(Invitado)"
+        for (item in items) {
+            val resultado = item.resultado
+            val nombrePaciente = item.nombrePaciente
 
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -156,7 +220,7 @@ class ResultTableActivity : BaseActivity() {
                 gravity = android.view.Gravity.CENTER_VERTICAL
                 setPadding(4, 4, 4, 4)
                 setBackgroundColor(
-                    if (resultados.indexOf(resultado) % 2 == 0) Color.WHITE
+                    if (items.indexOf(item) % 2 == 0) Color.WHITE
                     else Color.parseColor("#F5F5F5")
                 )
             }
@@ -254,7 +318,6 @@ class ResultTableActivity : BaseActivity() {
     private fun actualizarBotones() {
         val haySeleccion = seleccionados.isNotEmpty()
         val exactamenteUno = seleccionados.size == 1
-
 
         btnResend.isEnabled = haySeleccion
 

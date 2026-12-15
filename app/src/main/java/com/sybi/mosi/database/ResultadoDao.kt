@@ -3,12 +3,16 @@ package com.sybi.mosi.database
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Update
 
 @Dao
 interface ResultadoDao {
 
     @Insert
     suspend fun insertarResultado(resultado: Resultado): Long
+
+    @Update
+    suspend fun actualizarResultado(resultado: Resultado)
 
     @Query("SELECT * FROM resultados WHERE id_usuario_web = :idUsuarioWeb ORDER BY id_resultado DESC")
     suspend fun obtenerResultadosPorUsuarioWeb(idUsuarioWeb: Int): List<Resultado>

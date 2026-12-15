@@ -133,6 +133,7 @@ class MainActivity : BaseActivity() {
         DeviceDefaults.ensureDefaultPorts(devicePrefs)
 
         startService(Intent(this, SerialService::class.java))
+        LocalBroadcastManager.getInstance(this).sendBroadcast(Intent("SEND_CLOSE_COMMAND"))
 
         // --- RECEPTOR PARA ACTUALIZAR DISPOSITIVOS ---
         deviceUpdateReceiver = object : BroadcastReceiver() {
@@ -665,6 +666,9 @@ class MainActivity : BaseActivity() {
         startBreathingEffect()
         updateLanguageButtonVisibility()
 
+        // ⚖️ Asegurar que la báscula esté en reposo al volver a MainActivity
+        LocalBroadcastManager.getInstance(this).sendBroadcast(Intent("SEND_CLOSE_COMMAND"))
+
         isLaunchingLogin = false
         startHeartbeatLoop()
         comprobarActualizacionPendiente()
@@ -735,6 +739,10 @@ class MainActivity : BaseActivity() {
 
     override fun onPause() {
         super.onPause()
+        // 🛑 Detener lectura en báscula al salir de MainActivity
+        val stopIntent = Intent("SEND_STOP_COMMAND").putExtra("command_type", "ALTURA_PESO")
+        LocalBroadcastManager.getInstance(this).sendBroadcast(stopIntent)
+
         actualizacionHandler.removeCallbacks(actualizacionRunnable)
         stopHeartbeatLoop()
         shineOverlay.stopSweeping()

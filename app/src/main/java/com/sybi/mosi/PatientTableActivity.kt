@@ -31,6 +31,8 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.TextureView
 
 class PatientTableActivity : BaseActivity() {
@@ -46,7 +48,9 @@ class PatientTableActivity : BaseActivity() {
     private lateinit var btnSyncSelected: Button
     private lateinit var btnDeleteSelected: Button
     private lateinit var topBar: View
+    private lateinit var etSearchPatient: EditText
 
+    private val allPatientsList = mutableListOf<Paciente>()
     private val patientsList = mutableListOf<Paciente>()
     private val seleccionados = mutableSetOf<Long>()
     private var currentColor: String = "#0F3E82"
@@ -90,6 +94,15 @@ class PatientTableActivity : BaseActivity() {
         btnSyncSelected = findViewById(R.id.btnSyncSelected)
         btnDeleteSelected = findViewById(R.id.btnDeleteSelected)
         topBar = findViewById(R.id.topBar)
+        etSearchPatient = findViewById(R.id.etSearchPatient)
+
+        etSearchPatient.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                filterPatients(s?.toString() ?: "")
+            }
+        })
 
         findViewById<View>(R.id.btnBackTable).setOnClickListener { finish() }
 
@@ -164,18 +177,51 @@ class PatientTableActivity : BaseActivity() {
 
         Thread {
             runBlocking {
-                patientsList.clear()
-                patientsList.addAll(pacienteDao.obtenerTodosLosPacientes())
-                Log.d(TAG, "📋 Pacientes cargados: ${patientsList.size}")
+                val loaded = pacienteDao.obtenerTodosLosPacientes()
+                allPatientsList.clear()
+                allPatientsList.addAll(loaded)
+                Log.d(TAG, "📋 Pacientes cargados: ${allPatientsList.size}")
 
                 runOnUiThread {
-                    val idsExistentes = patientsList.map { it.id_local }.toSet()
-                    seleccionados.retainAll(idsExistentes)
-                    renderTable()
-                    actualizarBotones()
+                    filterPatients(etSearchPatient.text.toString())
                 }
             }
         }.start()
+    }
+
+    private fun filterPatients(query: String) {
+        patientsList.clear()
+        val trimmed = query.trim().lowercase(Locale.getDefault())
+        if (trimmed.isEmpty()) {
+            patientsList.addAll(allPatientsList)
+        } else {
+            for (p in allPatientsList) {
+                val fullName = "${p.nombre} ${p.apellido_paterno} ${p.apellido_materno}".lowercase(Locale.getDefault())
+                val curp = p.curp.lowercase(Locale.getDefault())
+                val telefono = p.telefono.lowercase(Locale.getDefault())
+                val folio = p.folio.lowercase(Locale.getDefault())
+                val tarjeta = p.tarjetaIc.lowercase(Locale.getDefault())
+                val correo = p.correo.lowercase(Locale.getDefault())
+                val idLocalStr = p.id_local.toString()
+                val idWebStr = p.id_usuario_web?.toString() ?: ""
+
+                if (fullName.contains(trimmed) ||
+                    curp.contains(trimmed) ||
+                    telefono.contains(trimmed) ||
+                    folio.contains(trimmed) ||
+                    tarjeta.contains(trimmed) ||
+                    correo.contains(trimmed) ||
+                    idLocalStr.contains(trimmed) ||
+                    idWebStr.contains(trimmed)) {
+                    patientsList.add(p)
+                }
+            }
+        }
+
+        val idsExistentes = patientsList.map { it.id_local }.toSet()
+        seleccionados.retainAll(idsExistentes)
+        renderTable()
+        actualizarBotones()
     }
 
     private fun renderTable() {

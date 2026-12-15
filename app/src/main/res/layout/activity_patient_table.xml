@@ -42,6 +42,21 @@
         android:orientation="vertical"
         android:padding="8dp">
 
+        <!-- Buscador de pacientes -->
+        <EditText
+            android:id="@+id/etSearchPatient"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/bg_input_rounded"
+            android:drawableStart="@android:drawable/ic_menu_search"
+            android:drawablePadding="8dp"
+            android:hint="Buscar por nombre, CURP, teléfono, folio..."
+            android:inputType="text"
+            android:maxLines="1"
+            android:padding="12dp"
+            android:textSize="14sp" />
+
         <!-- Contenedor con scroll horizontal + vertical anidado -->
         <HorizontalScrollView
             android:layout_width="match_parent"
@@ -64,8 +79,9 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
-                    android:background="#E0E0E0"
+                    android:background="#0F3E82"
                     android:minHeight="52dp"
+                    android:elevation="2dp"
                     android:gravity="center_vertical"
                     android:padding="8dp">
 
@@ -110,41 +126,56 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            android:layout_marginTop="8dp"
-            android:padding="8dp">
+            android:padding="8dp"
+            android:background="#FFFFFF"
+            android:elevation="4dp">
 
             <Button
                 android:id="@+id/btnAddPatient"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="48dp"
                 android:layout_weight="1"
                 android:text="@string/btn_add"
-                android:layout_marginEnd="4dp" />
+                android:background="@drawable/bg_pill_button"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:textSize="13sp"
+                android:layout_marginEnd="6dp" />
 
             <Button
                 android:id="@+id/btnEditPatient"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="48dp"
                 android:layout_weight="1"
                 android:text="@string/btn_view_edit"
-                android:layout_marginEnd="4dp" />
+                android:background="@drawable/bg_pill_button"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:textSize="13sp"
+                android:layout_marginEnd="6dp" />
 
             <Button
                 android:id="@+id/btnSyncSelected"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="48dp"
                 android:layout_weight="1"
                 android:text="@string/btn_sync"
-                android:layout_marginEnd="4dp" />
+                android:background="@drawable/bg_pill_button"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:textSize="13sp"
+                android:layout_marginEnd="6dp" />
 
             <Button
                 android:id="@+id/btnDeleteSelected"
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="48dp"
                 android:layout_weight="1"
                 android:text="@string/btn_delete"
-                android:backgroundTint="#E53935"
-                android:textColor="#FFFFFF" />
+                android:background="@drawable/bg_pill_button_red"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:textSize="13sp" />
         </LinearLayout>
 
     </LinearLayout>

@@ -54,7 +54,7 @@ interface PacienteDao {
     @Query("SELECT * FROM pacientes WHERE id_local = :idLocal LIMIT 1")
     suspend fun obtenerPacientePorIdLocal(idLocal: Long): Paciente?
 
-    @Query("SELECT * FROM pacientes ORDER BY id_local ASC")
+    @Query("SELECT * FROM pacientes ORDER BY id_local DESC")
     suspend fun obtenerTodosLosPacientes(): List<Paciente>
 
     @Query("DELETE FROM pacientes WHERE id_local = :idLocal")

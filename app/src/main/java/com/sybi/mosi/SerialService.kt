@@ -10,6 +10,7 @@ import android.os.IBinder
 import android.util.Log
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.sybi.mosi.helpers.HWFatHelper
+import com.sybi.mosi.helpers.HWFatState
 import com.sybi.mosi.helpers.IcCardHelper
 import com.sybi.mosi.helpers.OxigenHelper
 import com.sybi.mosi.helpers.PressureHelper
@@ -59,10 +60,12 @@ class SerialService : Service() {
     private var usbOxygenManager: UsbOxygenManager? = null
 
     // ✅ Flag para saber si hay una calibración en curso
-    private var calibracionEnCurso = false
-    // Que se pidio calibrar: "altura", "peso" o "cero". El ack de la placa es el mismo para
-    // peso y cero (0x2D), asi que sin esto la pantalla no sabria a cual de los dos responde.
-    private var tipoCalibracionEnCurso = ""
+    @Volatile private var calibracionEnCurso = false
+    // Que se pidió calibrar: "altura", "peso" o "cero".
+    @Volatile private var tipoCalibracionEnCurso = ""
+    @Volatile private var valorCalibracionEnCurso = 0.0
+
+    private var timeoutCalibracionRunnable: Runnable? = null
 
     private val binder = SerialBinder()
 
@@ -78,7 +81,9 @@ class SerialService : Service() {
         iniciarServicioForeground()
 
         // Inicializar helpers
-        hwFatHelper = HWFatHelper(this)
+        hwFatHelper = HWFatHelper(this).apply {
+            onHWFatState = { state -> onHWFatStateCalibracion(state) }
+        }
         temperHelper = TemperHelper(this)
         pressureHelper = PressureHelper(this).apply {
             onSendResponse = { bytes ->
@@ -99,6 +104,64 @@ class SerialService : Service() {
         registerReceivers()
 
         openAllConfiguredPorts()
+    }
+
+    private fun onHWFatStateCalibracion(state: HWFatState) {
+        Log.i(TAG, "✅ ACK calibración tipo=$tipoCalibracionEnCurso valor=$valorCalibracionEnCurso kg estado=$state")
+        if (!calibracionEnCurso) return
+        when (state) {
+            HWFatState.RESPONSE_0_DIAN, HWFatState.RESPONSE_CLEAR -> {
+                val t = if (tipoCalibracionEnCurso == "cero") "cero" else tipoCalibracionEnCurso
+                val v = valorCalibracionEnCurso
+                limpiarCalibracion()
+                enviarResultadoCalibracion(t, "OK", v)
+            }
+            HWFatState.RESPONSE_WEIGHT -> {
+                val t = if (tipoCalibracionEnCurso == "cero") "cero" else "peso"
+                val v = valorCalibracionEnCurso
+                limpiarCalibracion()
+                enviarResultadoCalibracion(t, "OK", v)
+            }
+            HWFatState.RESPONSE_HEIGHT -> {
+                val v = valorCalibracionEnCurso
+                limpiarCalibracion()
+                enviarResultadoCalibracion("altura", "OK", v)
+            }
+            HWFatState.FAT_ERR -> {
+                val t = tipoCalibracionEnCurso
+                val v = valorCalibracionEnCurso
+                limpiarCalibracion()
+                enviarResultadoCalibracion(t, "ERROR", v, "Error del dispositivo")
+            }
+            else -> {}
+        }
+    }
+
+    private fun iniciarTimeoutCalibracion(tipo: String, valor: Double) {
+        cancelarTimeoutCalibracion()
+        val runnable = Runnable {
+            if (calibracionEnCurso) {
+                Log.w(TAG, "⚠️ TIMEOUT ACK calibración tipo=$tipo, valor=$valor kg")
+                val t = tipoCalibracionEnCurso
+                val v = valorCalibracionEnCurso
+                limpiarCalibracion()
+                enviarResultadoCalibracion(t, "ERROR", v, "Timeout esperando ACK del dispositivo")
+            }
+        }
+        timeoutCalibracionRunnable = runnable
+        mainHandler.postDelayed(runnable, 10000L)
+    }
+
+    private fun cancelarTimeoutCalibracion() {
+        timeoutCalibracionRunnable?.let { mainHandler.removeCallbacks(it) }
+        timeoutCalibracionRunnable = null
+    }
+
+    private fun limpiarCalibracion() {
+        calibracionEnCurso = false
+        tipoCalibracionEnCurso = ""
+        valorCalibracionEnCurso = 0.0
+        cancelarTimeoutCalibracion()
     }
 
     private fun iniciarServicioForeground() {
@@ -143,9 +206,6 @@ class SerialService : Service() {
 
     /**
      * Registra un receptor y lo recuerda para darlo de baja en onDestroy.
-     * Antes nunca se daban de baja: cada vez que el servicio se reiniciaba quedaba una copia "zombi"
-     * que seguía recibiendo órdenes (comandos duplicados a la báscula, reaperturas de puertos) y
-     * leyendo los puertos, robando tramas al servicio activo.
      */
     private fun registerLocalReceiver(receiver: BroadcastReceiver, filter: IntentFilter) {
         LocalBroadcastManager.getInstance(this).registerReceiver(receiver, filter)
@@ -194,6 +254,21 @@ class SerialService : Service() {
             }
         }
         registerLocalReceiver(commandReceiver, IntentFilter("SEND_READ_COMMAND"))
+
+        val calibrationOpenCloseReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val outStream = openOutStreams[alturaPesoPortPath] ?: return
+                if (intent.action == "SEND_OPEN_COMMAND") {
+                    hwFatHelper.sendOpenMeasureCommand(outStream, alturaPesoPortPath)
+                } else if (intent.action == "SEND_CLOSE_COMMAND") {
+                    hwFatHelper.sendCloseMeasureCommand(outStream, alturaPesoPortPath)
+                }
+            }
+        }
+        registerLocalReceiver(calibrationOpenCloseReceiver, IntentFilter().apply {
+            addAction("SEND_OPEN_COMMAND")
+            addAction("SEND_CLOSE_COMMAND")
+        })
 
         val releaseReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -313,39 +388,39 @@ class SerialService : Service() {
         val calibrationReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 if (intent.action == "SEND_CALIBRATION_COMMAND") {
-                    val tipo = intent.getStringExtra("tipo") ?: return  // "altura" o "peso"
+                    val tipo = intent.getStringExtra("tipo") ?: return  // "altura", "peso" o "cero"
                     val valor = intent.getDoubleExtra("valor", 0.0)
 
-                    Log.d(TAG, "📨 Comando calibración recibido: tipo=$tipo, valor=$valor")
+                    Log.i(TAG, "📨 Comando calibración recibido: tipo=$tipo, valor=$valor kg")
 
                     val outStream = openOutStreams[alturaPesoPortPath]
                     if (outStream == null) {
                         Log.e(TAG, "❌ No hay stream para calibración")
-                        enviarResultadoCalibracion(tipo, "ERROR", "Puerto serie no disponible")
+                        enviarResultadoCalibracion(tipo, "ERROR", valor, "Puerto serie no disponible")
                         return
                     }
 
                     calibracionEnCurso = true
                     tipoCalibracionEnCurso = tipo
+                    valorCalibracionEnCurso = valor
 
-                    // "cero" es el mismo comando de peso con valor 0 y la plataforma vacia:
-                    // es como estas placas fijan su punto cero. Antes era inalcanzable porque
-                    // la pantalla rechazaba cualquier valor <= 0.
                     val ok = if (tipo == "altura") {
                         hwFatHelper.calibrateHeight(outStream, alturaPesoPortPath, valor)
                     } else if (tipo == "cero") {
-                        hwFatHelper.reset0Dian(outStream, alturaPesoPortPath)
+                        val ok1 = hwFatHelper.reset0Dian(outStream, alturaPesoPortPath)
+                        try { Thread.sleep(50) } catch (_: Exception) {}
+                        val ok2 = hwFatHelper.clearWeight(outStream, alturaPesoPortPath)
+                        ok1 || ok2
                     } else {
                         hwFatHelper.calibrateWeight(outStream, alturaPesoPortPath, valor)
                     }
 
-                    if (!ok) {
-                        calibracionEnCurso = false
-                        tipoCalibracionEnCurso = ""
-                        enviarResultadoCalibracion(tipo, "ERROR", "Error al enviar comando")
+                    if (ok) {
+                        iniciarTimeoutCalibracion(tipo, valor)
+                    } else {
+                        limpiarCalibracion()
+                        enviarResultadoCalibracion(tipo, "ERROR", valor, "Error al enviar comando")
                     }
-                    // Si ok = true, esperamos respuesta del dispositivo.
-                    // La detección se hace en detectarCalibracion() desde el readingLoop.
                 }
             }
         }
@@ -355,13 +430,14 @@ class SerialService : Service() {
     /**
      * Envía el resultado de la calibración (OK / ERROR) a la activity.
      */
-    private fun enviarResultadoCalibracion(tipo: String, status: String, message: String? = null) {
+    private fun enviarResultadoCalibracion(tipo: String, status: String, valor: Double = 0.0, message: String? = null) {
         val intent = Intent("CALIBRATION_RESULT")
-        intent.putExtra("tipo", tipo)          // "altura" o "peso"
+        intent.putExtra("tipo", tipo)          // "altura", "peso" o "cero"
         intent.putExtra("status", status)      // "OK" o "ERROR"
+        intent.putExtra("valor", valor)        // Valor numérico enviado para calibrar
         if (message != null) intent.putExtra("message", message)
         LocalBroadcastManager.getInstance(this).sendBroadcast(intent)
-        Log.d(TAG, "📤 CALIBRATION_RESULT: tipo=$tipo, status=$status, msg=$message")
+        Log.i(TAG, "MB 📤 CALIBRATION_RESULT: tipo=$tipo, status=$status, valor=$valor kg, msg=$message")
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
@@ -371,18 +447,11 @@ class SerialService : Service() {
         return START_STICKY
     }
 
-    /**
-     * El puerto de la báscula (Altura/Peso) se abre en el hilo que llama a esta función (el
-     * principal, vía onCreate) porque sus tramas disparan el inicio de sesión de la consulta:
-     * tiene que estar listo de inmediato. El resto de los puertos (presión, temperatura, lector
-     * IC, impresora) no son tiempo-críticos para arrancar la app, así que se abren después en un
-     * hilo de fondo para no bloquear el hilo principal (antes causaba "Skipped N frames!").
-     */
     private fun openAllConfiguredPorts() {
         val prefs = getSharedPreferences("DevicePrefs", Context.MODE_PRIVATE)
         activePorts.clear()
 
-        // Altura/Peso (báscula) — única excepción: se abre aquí mismo, de forma síncrona.
+        // Altura/Peso (báscula) — síncrono
         alturaPesoPortPath = prefs.getString("device_altura_peso_port", null) ?: ""
         if (prefs.getBoolean("device_altura_peso", true) &&
             alturaPesoPortPath.isNotEmpty() &&
@@ -478,12 +547,10 @@ class SerialService : Service() {
     private fun sendConnectedDevicesResponse() {
         val connected = mutableListOf<String>()
 
-        // Puertos seriales que tienen stream abierto
         for (portPath in openStreams.keys) {
             connected.add(portPath)
         }
 
-        // Oxímetro USB
         val oxygenReady = UsbOxygenManager.isDeviceReady()
         val oxygenPresent = UsbOxygenManager.isDevicePresent(this)
 
@@ -504,13 +571,6 @@ class SerialService : Service() {
         Log.d(TAG, "📡 Respuesta dispositivos: serial=${openStreams.size}, oxygenReady=$oxygenReady, oxygenPresent=$oxygenPresent")
     }
 
-    /**
-     * Abre el puerto en modo binario y a [baudRate] con la librería del fabricante (SerialPort / libserial_port).
-     * Sin configurar, Linux trata el puerto como una terminal de texto: corta las tramas en ciertos bytes
-     * (0A, 04…), borra o se come otros (15, 7F, 11, 13…) y usa la velocidad que tuviera, lo que
-     * desordena las respuestas de los sensores.
-     * Si la librería falla, abre el puerto como antes para no perder el equipo.
-     */
     @Synchronized
     fun openPortInternalSimple(portPath: String, baudRate: Int): Boolean {
         if (openStreams.containsKey(portPath)) {
@@ -531,7 +591,6 @@ class SerialService : Service() {
             openOutStreams[portPath] = serialPort.outputStream
             Log.i(TAG, "🔧 $portPath configurado: $baudRate baudios, 8N1, modo binario")
 
-            // ⚡ MAIBOBO: Enviar comando SET de inicialización si es el puerto de presión
             if (portPath == presionPortPath) {
                 sendBytesToPort(presionPortPath, PressureHelper.COMM_MBB_SET, "Maibobo SET (Init)")
             }
@@ -547,7 +606,6 @@ class SerialService : Service() {
             openStreams[portPath] = FileInputStream(file)
             openOutStreams[portPath] = FileOutputStream(file)
 
-            // ⚡ MAIBOBO: Enviar comando SET también si se abre como fallback
             if (portPath == presionPortPath) {
                 sendBytesToPort(presionPortPath, PressureHelper.COMM_MBB_SET, "Maibobo SET (Fallback)")
             }
@@ -568,11 +626,8 @@ class SerialService : Service() {
 
         isReadingActive[portPath] = true
 
-        // Cada hilo lee solo el stream con el que nació: si el puerto se reabre (UPDATE_SERIAL_PORTS),
-        // el hilo viejo termina en vez de repartirse los datos con el nuevo.
         val myStream = openStreams[portPath] ?: return
 
-        // Los bytes se juntan en tramas completas antes de interpretarlos (ver SerialFrameAssembler)
         var assembler = assemblers[portPath]
         if (assembler == null) {
             assembler = SerialFrameAssembler(frameScheduler) { burst -> processBurst(portPath, burst) }
@@ -580,7 +635,6 @@ class SerialService : Service() {
         }
 
         val thread = Thread {
-            // Alta prioridad de hilo para responder instantáneamente al puerto serie
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO)
             val buffer = ByteArray(4096)
             while (!destroyed && isReadingActive[portPath] == true && openStreams[portPath] === myStream) {
@@ -590,7 +644,6 @@ class SerialService : Service() {
                     if (bytesRead > 0) {
                         val receivedData = buffer.copyOf(bytesRead)
 
-                        // Enviar datos crudos al monitor
                         val rawIntent = Intent("SERIAL_RAW_DATA")
                         rawIntent.putExtra("port", portPath)
                         rawIntent.putExtra("data", bytesToHex(receivedData))
@@ -599,7 +652,6 @@ class SerialService : Service() {
 
                         assembler.append(receivedData)
                     } else {
-                        // Sin datos o fin de stream temporal: esperar un poco y seguir escuchando (los puertos se mantienen abiertos siempre)
                         Thread.sleep(IDLE_SLEEP_MS)
                     }
                 } catch (e: InterruptedException) {
@@ -608,7 +660,6 @@ class SerialService : Service() {
                 } catch (e: Exception) {
                     if (destroyed || isReadingActive[portPath] != true || openStreams[portPath] !== myStream) break
                     Log.e(TAG, "Error en bucle de $portPath: ${e.message}")
-                    // Evita un bucle de errores sin pausa que satura la CPU y el log
                     try { Thread.sleep(ERROR_SLEEP_MS) } catch (_: InterruptedException) { break }
                 }
             }
@@ -624,9 +675,8 @@ class SerialService : Service() {
         try {
             when (portPath) {
                 alturaPesoPortPath -> {
-                    // ✅ Si hay una calibración en curso, detectar la respuesta primero
                     if (calibracionEnCurso) {
-                        detectarCalibracion(data)
+                        Log.d(TAG, "🔍 [BURST CALIBRACIÓN] (${data.size} bytes): ${bytesToHex(data)}")
                     }
                     hwFatHelper.parseData(data)
                 }
@@ -639,47 +689,16 @@ class SerialService : Service() {
         }
     }
 
-    /**
-     * Detecta si los bytes recibidos corresponden a una respuesta de calibración.
-     * Solo se llama cuando `calibracionEnCurso == true`.
-     */
-    private fun detectarCalibracion(data: ByteArray) {
-        hwFatHelper.parseCalibrationData(data) { result ->
-            if (!calibracionEnCurso) return@parseCalibrationData
-
-            calibracionEnCurso = false
-            // Si lo pedido fue el cero, el ack de peso (0x2D) es la respuesta a ESO.
-            val tipoPeso = if (tipoCalibracionEnCurso == "cero") "cero" else "peso"
-            tipoCalibracionEnCurso = ""
-
-            when (result.type) {
-                HWFatHelper.CalibrationType.WEIGHT -> {
-                    if (result.status == HWFatHelper.CalibrationStatus.OK) {
-                        enviarResultadoCalibracion(tipoPeso, "OK")
-                    } else {
-                        enviarResultadoCalibracion(tipoPeso, "ERROR", "Error del dispositivo")
-                    }
-                }
-                HWFatHelper.CalibrationType.HEIGHT -> {
-                    if (result.status == HWFatHelper.CalibrationStatus.OK) {
-                        enviarResultadoCalibracion("altura", "OK")
-                    } else {
-                        enviarResultadoCalibracion("altura", "ERROR", "Error del dispositivo")
-                    }
-                }
-                HWFatHelper.CalibrationType.UNKNOWN -> {
-                    enviarResultadoCalibracion("desconocido", "ERROR", "Error del dispositivo")
-                }
-            }
-        }
-    }
-
     fun sendReadCommand(commandType: String) {
         Log.d(TAG, "📨 sendReadCommand: $commandType")
         val prefs = getSharedPreferences("DevicePrefs", Context.MODE_PRIVATE)
 
         when (commandType) {
             "ALTURA_PESO" -> {
+                if (calibracionEnCurso) {
+                    Log.w(TAG, "⚠️ Calibración en curso: no se envía comando ALTURA_PESO")
+                    return
+                }
                 var outStream = openOutStreams[alturaPesoPortPath]
                 if (outStream == null) {
                     Log.w(TAG, "⚠️ Stream de Altura/Peso ausente; reintentando apertura")
@@ -697,6 +716,10 @@ class SerialService : Service() {
                 }
             }
             "COMPOSICION" -> {
+                if (calibracionEnCurso) {
+                    Log.w(TAG, "⚠️ Calibración en curso: no se envía comando COMPOSICION")
+                    return
+                }
                 var outStream = openOutStreams[alturaPesoPortPath]
                 if (outStream == null) {
                     Log.w(TAG, "⚠️ Stream de Composición ausente; reintentando apertura")
@@ -715,7 +738,6 @@ class SerialService : Service() {
             "TEMPERATURA" -> {
                 temperHelper.resetAllResults()
                 Log.d(TAG, "Termómetro: esperando datos...")
-                // Fallback: si el puerto no está abierto, intentar abrirlo
                 if (temperaturaPortPath.isNotEmpty() && !openStreams.containsKey(temperaturaPortPath)) {
                     Log.w(TAG, "⚠️ Puerto de Temperatura ausente; reintentando apertura")
                     openPortInternalSimple(temperaturaPortPath, SerialBaudConfig.get(prefs, "device_temperatura"))
@@ -786,11 +808,6 @@ class SerialService : Service() {
         usbOxygenManager?.startMeasure()
     }
 
-    private fun resetAllResults() {
-        hwFatHelper.resetCommandFlags()
-        Log.d(TAG, "🔄 Resultados reseteados")
-    }
-
     private fun updateSerialPorts() {
         Log.i(TAG, "Actualizando puertos seriales...")
         closeAllPorts()
@@ -806,15 +823,6 @@ class SerialService : Service() {
         }
     }
 
-    /**
-     * ⚠️ IMPORTANTE: NO llamar desde Activities de medición (MeasurementActivity, ResultsActivity,
-     * TelemedicineActivity, etc.). Los hilos de lectura deben permanecer activos mientras viva el
-     * servicio porque:
-     *   1. MainActivity depende de la trama de la báscula (ACTION_SCALE_STEP / SERIAL_RAW_DATA)
-     *      para detectar la pisada y abrir LoginActivity.
-     *   2. El consumo de CPU de un hilo bloqueado en read() es ~0%.
-     * Solo llamar desde onDestroy() del servicio (vía releaseAllPorts() o directamente).
-     */
     fun stopReading() {
         Log.d(TAG, "⏹️ Deteniendo hilos de lectura en puertos seriales (descriptores permanecen abiertos)...")
         for (portPath in openStreams.keys) {
@@ -843,7 +851,6 @@ class SerialService : Service() {
                 readingThreads[portPath]?.interrupt()
                 val serialPort = serialPorts.remove(portPath)
                 if (serialPort != null) {
-                    // Cierra sus streams y el descriptor nativo del puerto
                     serialPort.close()
                 } else {
                     openStreams[portPath]?.close()
@@ -870,7 +877,7 @@ class SerialService : Service() {
         super.onDestroy()
         instance = null
         destroyed = true
-        // Dar de baja todos los receptores: si no, esta instancia sigue viva recibiendo órdenes
+        cancelarTimeoutCalibracion()
         val lbm = LocalBroadcastManager.getInstance(this)
         localReceivers.forEach { try { lbm.unregisterReceiver(it) } catch (_: Exception) {} }
         localReceivers.clear()

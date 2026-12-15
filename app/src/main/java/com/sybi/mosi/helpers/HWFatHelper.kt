@@ -8,6 +8,25 @@ import com.sybi.mosi.AlturaCalibracion
 import com.sybi.mosi.PesoCalibracion
 import java.io.OutputStream
 import java.util.Calendar
+import java.util.Locale
+
+enum class HWFatState {
+    UP,
+    DOWN,
+    CALIBRATION_WEIGHT,
+    CALIBRATION_HEIGHT,
+    FAT_ERR,
+    RESPONSE_HW,
+    RESPONSE_FAT,
+    RESPONSE_CLEAR,
+    RESPONSE_OPEN,
+    RESPONSE_CLOSE,
+    RESPONSE_WEIGHT,
+    RESPONSE_HEIGHT,
+    RESPONSE_0_DIAN,
+    FAT_FINAL,
+    ELECTRODES
+}
 
 class HWFatHelper(private val context: Context) {
 
@@ -16,6 +35,9 @@ class HWFatHelper(private val context: Context) {
     }
 
     private val dataBuffer = mutableListOf<Byte>()  // Buffer de todos los datos recibidos
+
+    // Listener para estados del hardware (ACKs de calibración y notificaciones)
+    var onHWFatState: ((HWFatState) -> Unit)? = null
 
     // Tiempos de espera
     private var noDataTimeoutMs: Long = 10000       // 10 segundos sin datos para reenviar
@@ -28,6 +50,10 @@ class HWFatHelper(private val context: Context) {
     /** Peso tal cual lo manda la placa, sin corregir. Solo lo usa la pantalla de calibración. */
     var lastWeightCrudo: Double? = null
     var lastIMC: Double? = null
+
+    // Variables de diagnóstico
+    var lastAD: Int? = null
+    var lastWeightProcess: Double? = null
 
     // Variables para composición corporal
     private var muscle = 0f
@@ -259,6 +285,40 @@ class HWFatHelper(private val context: Context) {
         }
     }
 
+    fun sendOpenMeasureCommand(outStream: OutputStream, portPath: String) {
+        try {
+            val openCommand = byteArrayOf(0x5B.toByte(), 0x04, 0x63, 0x17, 0xD9.toByte())
+            outStream.write(openCommand)
+            outStream.flush()
+            Log.d(TAG, "📤 Comando OPEN enviado: ${bytesToHex(openCommand)}")
+
+            val txIntent = Intent("SERIAL_RAW_DATA")
+            txIntent.putExtra("port", portPath)
+            txIntent.putExtra("data", bytesToHex(openCommand))
+            txIntent.putExtra("type", "TX")
+            LocalBroadcastManager.getInstance(context).sendBroadcast(txIntent)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error al enviar comando OPEN: ${e.message}")
+        }
+    }
+
+    fun sendCloseMeasureCommand(outStream: OutputStream, portPath: String) {
+        try {
+            val closeCommand = byteArrayOf(0x5B.toByte(), 0x04, 0x63, 0x18, 0xDA.toByte())
+            outStream.write(closeCommand)
+            outStream.flush()
+            Log.d(TAG, "📤 Comando CLOSE enviado: ${bytesToHex(closeCommand)}")
+
+            val txIntent = Intent("SERIAL_RAW_DATA")
+            txIntent.putExtra("port", portPath)
+            txIntent.putExtra("data", bytesToHex(closeCommand))
+            txIntent.putExtra("type", "TX")
+            LocalBroadcastManager.getInstance(context).sendBroadcast(txIntent)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error al enviar comando CLOSE: ${e.message}")
+        }
+    }
+
     fun sendAlturaPesoCommand(outStream: OutputStream, portPath: String) {
         // Si quedó una composición sin terminar, sus datos se interpretarían como composición y la
         // altura/peso nunca llegaría a la pantalla. Al pedir altura/peso, la composición ya no está en curso.
@@ -272,23 +332,16 @@ class HWFatHelper(private val context: Context) {
             stopFakeProgressTimer()
         }
         try {
-            // 1. Abrir sesión de medición (activa sensor de altura y peso)
-            val openCommand = byteArrayOf(0x5B.toByte(), 0x04, 0x63, 0x17, 0xD9.toByte())
-            outStream.write(openCommand)
-            outStream.flush()
-            try { Thread.sleep(30) } catch (_: Exception) {}
-
-            // 2. Iniciar medición de hardware
             val readCommand = byteArrayOf(0x5B.toByte(), 0x04, 0x63, 0x37, 0xF9.toByte())
             outStream.write(readCommand)
             outStream.flush()
             alturaPesoCommandSent = true
 
-            Log.d(TAG, "📤 Comandos Altura/Peso enviados (Open + Start): ${bytesToHex(openCommand)} + ${bytesToHex(readCommand)}")
+            Log.d(TAG, "📤 Comando Altura/Peso enviado (Solo Start): ${bytesToHex(readCommand)}")
 
             val txIntent = Intent("SERIAL_RAW_DATA")
             txIntent.putExtra("port", portPath)
-            txIntent.putExtra("data", "${bytesToHex(openCommand)} ${bytesToHex(readCommand)}")
+            txIntent.putExtra("data", bytesToHex(readCommand))
             txIntent.putExtra("type", "TX")
             LocalBroadcastManager.getInstance(context).sendBroadcast(txIntent)
 
@@ -433,135 +486,155 @@ class HWFatHelper(private val context: Context) {
     }
 
     fun parseData(data: ByteArray) {
-        // ✅ USAR LA LÓGICA DEL FABRICANTE
         if (isMeasurementActive) {
-            // ✅ IMPORTANTE: Actualizar flag ANTES de procesar
             hasReceivedAnyData = true
             lastDataTime = System.currentTimeMillis()
-
-            // Procesar datos usando la lógica del fabricante
-            var index = 0
-            while (index < data.size) {
-                if ((data[index].toInt() and 0xFF) == 0x28) {
-                    if (data.size <= index + 1) {
-                        return
-                    }
-                    val length = data[index + 1].toInt() and 0xFF
-                    if (data.size <= index + length) {
-                        return
-                    }
-                    val sum = calculateChecksum(data, index, length)
-                    if (sum == (data[index + length].toInt() and 0xFF)) {
-                        if (length > 2) {
-                            analysis(data, index, length)
-                        }
-                        index += length
-                    }
-                }
-                index++
-            }
-        } else {
-            // ✅ NO ESTAMOS EN COMPOSICIÓN, PROCESAR ALTURA/PESO DIRECTAMENTE
-            parseAlturaPesoData(data)
         }
-    }
-
-    private fun analysis(bytes: ByteArray, index: Int, length: Int) {
-        val type = bytes[index + 2].toInt() and 0xFF
-        val data = bytes[index + 3].toInt() and 0xFF
-
-        // ✅ COMANDO FINAL (0x40)
-        if (115 == type && length > 3) {
-            if (61 == data && length == 5) {
-                val data2 = bytes[index + 4].toInt() and 0xFF
-                if (data2 == 64) {
-                    // ✅ COMANDO FINAL - ENVIAR RESULTADOS INMEDIATAMENTE
-                    Log.d(TAG, "✅ FAT: Comando final recibido (0x40)")
-                    hasReceivedFinalCommand = true
-                    cancelErrorThread()
-
-                    // ✅ ENVIAR RESULTADOS CON mFatData
-                    sendFatResult()
-                    return
-                }
-            }
-        }
-
-        // ✅ DATOS DE PESO (0xD1)
-        if (209 == type && length == 5) {
-            return
-        }
-
-        // ✅ DATOS DE ALTURA (0xD2)
-        if (210 == type && length == 5) {
-            return
-        }
-
-        // ✅ DATOS DE COMPOSICIÓN (0xFA)
-        if (250 == type && length > 4) {
-            parseFatData(bytes, index, length)
-        }
-    }
-
-    private fun parseAlturaPesoData(data: ByteArray) {
-        if (hasCompletedAlturaPeso) return
         var index = 0
         while (index < data.size) {
             if ((data[index].toInt() and 0xFF) == 0x28) {
-                if (index + 2 < data.size) {
-                    val length = data[index + 1].toInt() and 0xFF
-                    val type = data[index + 2].toInt() and 0xFF
-
-                    if (index + length < data.size) {
-                        val checksum = calculateChecksum(data, index, length)
-                        val receivedChecksum = data[index + length].toInt() and 0xFF
-
-                        if (checksum == receivedChecksum && length > 2) {
-                            when (type) {
-                                0xD1 -> {
-                                    if (length == 7) {
-                                        val weightRaw = ((data[index + 3].toInt() and 0xFF) shl 24) or
-                                                ((data[index + 4].toInt() and 0xFF) shl 16) or
-                                                ((data[index + 5].toInt() and 0xFF) shl 8) or
-                                                (data[index + 6].toInt() and 0xFF)
-                                        val crudo = weightRaw / 1000.0
-                                        lastWeightCrudo = crudo
-                                        lastWeight = PesoCalibracion.aplicar(context, crudo)
-                                        Log.d(TAG, "⚖️ [SERIAL 0xD1 NATIVO] weightRaw=$weightRaw -> peso real crudo: $crudo kg")
-                                        notificarPesoCrudo(crudo)
-                                        sendAlturaPesoResult()
-
-                                        val prefs = context.getSharedPreferences("UserPrefs", Context.MODE_PRIVATE)
-                                        val minWeight = prefs.getFloat("scale_step_min_weight", 3.0f).toDouble()
-                                        if (crudo > minWeight) {
-                                            notifyScaleStep()
-                                        }
-                                    }
-                                }
-                                0xD2 -> {
-                                    if (length == 5) {
-                                        val heightRaw = ((data[index + 3].toInt() and 0xFF) shl 8) or
-                                                (data[index + 4].toInt() and 0xFF)
-                                        val crudoHeight = heightRaw / 10.0
-                                        lastHeight = AlturaCalibracion.aplicar(context, crudoHeight)
-                                        Log.d(TAG, "📏 [SERIAL 0xD2 NATIVO] heightRaw=$heightRaw -> altura cruda: $crudoHeight cm, final: $lastHeight cm")
-                                        sendAlturaPesoResult()
-                                    }
-                                }
-                            }
-                            index += length
-                        } else {
-                            index++
-                        }
-                    } else {
-                        index++
+                if (data.size <= index + 1) return
+                val length = data[index + 1].toInt() and 0xFF
+                if (data.size <= index + length) return
+                val sum = calculateChecksum(data, index, length)
+                if (sum == (data[index + length].toInt() and 0xFF)) {
+                    if (length > 2) {
+                        analysis(data, index, length)
                     }
+                    index += length
                 } else {
                     index++
                 }
             } else {
                 index++
             }
+        }
+    }
+
+    private fun analysis(bytes: ByteArray, index: Int, length: Int) {
+        val type = bytes[index + 2].toInt() and 0xFF
+
+        // --- TYPE 0x73 (115): Respuestas y estados del dispositivo ---
+        if (type == 115 && length > 3) {
+            val subComando = bytes[index + 3].toInt() and 0xFF
+            val subRespuesta = if (length >= 5) bytes[index + 4].toInt() and 0xFF else -1
+
+            Log.d(TAG, String.format(Locale.US, "📨 0x73 subComando=0x%02X subRespuesta=0x%02X length=%d", subComando, subRespuesta, length))
+
+            val state: HWFatState? = when {
+                length == 5 && subRespuesta == 0x37 -> HWFatState.RESPONSE_HW
+                length == 5 && subRespuesta == 0x3C -> HWFatState.RESPONSE_FAT
+                length == 5 && subRespuesta == 0x20 -> HWFatState.RESPONSE_CLEAR
+                length == 5 && subRespuesta == 0x17 -> HWFatState.RESPONSE_OPEN
+                length == 5 && subRespuesta == 0x18 -> HWFatState.RESPONSE_CLOSE
+                length == 5 && subRespuesta == 0x2C -> HWFatState.RESPONSE_WEIGHT
+                length == 5 && subRespuesta == 0x1D -> HWFatState.RESPONSE_HEIGHT
+                length == 5 && subRespuesta == 0x48 -> HWFatState.RESPONSE_0_DIAN
+                length == 4 && subComando == 0x3A -> HWFatState.UP
+                length == 4 && subComando == 0x3B -> HWFatState.DOWN
+                length == 4 && subComando == 0x2D -> HWFatState.CALIBRATION_WEIGHT
+                length == 4 && subComando == 0x1E -> HWFatState.CALIBRATION_HEIGHT
+                length == 4 && subComando == 0x43 -> HWFatState.FAT_ERR
+                length == 5 && subComando == 0x3D && subRespuesta == 0x40 -> HWFatState.FAT_FINAL
+                length == 5 && subComando == 0x3D && subRespuesta != 0x40 -> HWFatState.ELECTRODES
+                length == 5 && subComando == 0x41 -> HWFatState.ELECTRODES
+                else -> null
+            }
+
+            if (state != null) {
+                onHWFatState?.invoke(state)
+
+                if (state == HWFatState.FAT_FINAL && isMeasurementActive) {
+                    Log.d(TAG, "✅ FAT: Comando final recibido (0x40)")
+                    hasReceivedFinalCommand = true
+                    cancelErrorThread()
+                    sendFatResult()
+                }
+            }
+            return
+        }
+
+        // --- TYPE 0xD1 (209): Datos de peso ---
+        if (type == 209) {
+            if (length == 7) {
+                val weightRaw = ((bytes[index + 3].toInt() and 0xFF) shl 24) or
+                        ((bytes[index + 4].toInt() and 0xFF) shl 16) or
+                        ((bytes[index + 5].toInt() and 0xFF) shl 8) or
+                        (bytes[index + 6].toInt() and 0xFF)
+                val crudo = weightRaw / 1000.0
+                procesarPeso(crudo)
+                return
+            } else if (length == 5) {
+                val weightRaw = ((bytes[index + 3].toInt() and 0xFF) shl 8) or (bytes[index + 4].toInt() and 0xFF)
+                val crudo = weightRaw / 100.0
+                procesarPeso(crudo)
+                return
+            }
+        }
+
+        // --- TYPE 0xD2 (210): Datos de altura ---
+        if (type == 210 && length == 5) {
+            val heightRaw = ((bytes[index + 3].toInt() and 0xFF) shl 8) or (bytes[index + 4].toInt() and 0xFF)
+            val crudoHeight = heightRaw / 10.0
+            lastHeight = AlturaCalibracion.aplicar(context, crudoHeight)
+            Log.d(TAG, "📏 [SERIAL 0xD2 NATIVO] heightRaw=$heightRaw -> altura cruda: $crudoHeight cm, final: $lastHeight cm")
+            if (!isMeasurementActive) {
+                sendAlturaPesoResult()
+            }
+            return
+        }
+
+        // --- TYPE 0xAD (173): AD crudo ---
+        if (type == 173 && length == 7) {
+            val ad = ((bytes[index + 3].toInt() and 0xFF) shl 16) or
+                    ((bytes[index + 4].toInt() and 0xFF) shl 8) or
+                    (bytes[index + 5].toInt() and 0xFF)
+            lastAD = ad
+            Log.d(TAG, "📶 [SERIAL 0xAD NATIVO] AD crudo=$ad")
+            val intent = Intent("DEVICE_DATA_RECEIVED")
+            intent.putExtra("type", "AD_CRUDO")
+            intent.putExtra("ad", ad)
+            LocalBroadcastManager.getInstance(context).sendBroadcast(intent)
+            return
+        }
+
+        // --- TYPE 0xD6 (214): Peso en proceso ---
+        if (type == 214 && length == 7) {
+            val weightInt32 = ((bytes[index + 3].toInt() and 0xFF) shl 24) or
+                    ((bytes[index + 4].toInt() and 0xFF) shl 16) or
+                    ((bytes[index + 5].toInt() and 0xFF) shl 8) or
+                    (bytes[index + 6].toInt() and 0xFF)
+            val pesoProceso = (((weightInt32 + 50) / 100) / 10.0)
+            lastWeightProcess = pesoProceso
+            Log.d(TAG, "⚖️ [SERIAL 0xD6 PROCESO] pesoProceso=$pesoProceso kg")
+            val intent = Intent("DEVICE_DATA_RECEIVED")
+            intent.putExtra("type", "PESO_PROCESO")
+            intent.putExtra("weight_process", pesoProceso)
+            LocalBroadcastManager.getInstance(context).sendBroadcast(intent)
+            return
+        }
+
+        // --- TYPE 0xFA (250): Datos de composición corporal ---
+        if (type == 250 && length > 4) {
+            if (isMeasurementActive) {
+                parseFatData(bytes, index, length)
+            }
+            return
+        }
+    }
+
+    private fun procesarPeso(crudo: Double) {
+        lastWeightCrudo = crudo
+        lastWeight = PesoCalibracion.aplicar(context, crudo)
+        Log.d(TAG, "⚖️ [SERIAL 0xD1 NATIVO] peso real crudo: $crudo kg -> corregido software: $lastWeight kg")
+        notificarPesoCrudo(crudo)
+        if (!isMeasurementActive) {
+            sendAlturaPesoResult()
+        }
+        val prefs = context.getSharedPreferences("UserPrefs", Context.MODE_PRIVATE)
+        val minWeight = prefs.getFloat("scale_step_min_weight", 3.0f).toDouble()
+        if (crudo > minWeight) {
+            notifyScaleStep()
         }
     }
 
@@ -1116,6 +1189,8 @@ class HWFatHelper(private val context: Context) {
         lastWeight = null
         lastWeightCrudo = null
         lastIMC = null
+        lastAD = null
+        lastWeightProcess = null
 
         // ✅ Resetear composición corporal
         lastFatRate = null
@@ -1160,8 +1235,8 @@ class HWFatHelper(private val context: Context) {
     }
 
     // ============================================================
-// CALIBRACIÓN
-// ============================================================
+    // CALIBRACIÓN
+    // ============================================================
 
     /**
      * Envía el comando de calibración de peso.
@@ -1180,7 +1255,7 @@ class HWFatHelper(private val context: Context) {
             outStream.write(bs)
             outStream.flush()
 
-            Log.d(TAG, "📤 Comando CALIBRACIÓN PESO enviado: ${bytesToHex(bs)} (${weight} kg)")
+            Log.i(TAG, "📤 Comando CALIBRACIÓN PESO enviado: ${bytesToHex(bs)} ($weight kg / $w g)")
 
             val txIntent = Intent("SERIAL_RAW_DATA")
             txIntent.putExtra("port", portPath)
@@ -1202,7 +1277,7 @@ class HWFatHelper(private val context: Context) {
             val bs = byteArrayOf(0x5B, 0x04, 0x63, 0x48, 0x0A)
             outStream.write(bs)
             outStream.flush()
-            Log.d(TAG, "📤 Comando RESET 0 DIAN (Cero) enviado: ${bytesToHex(bs)}")
+            Log.i(TAG, "📤 Comando RESET 0 DIAN (Cero) enviado: ${bytesToHex(bs)}")
 
             val txIntent = Intent("SERIAL_RAW_DATA")
             txIntent.putExtra("port", portPath)
@@ -1224,7 +1299,7 @@ class HWFatHelper(private val context: Context) {
             val bs = byteArrayOf(0x5B, 0x04, 0x63, 0x20, 0xE2.toByte())
             outStream.write(bs)
             outStream.flush()
-            Log.d(TAG, "📤 Comando CLEAR WEIGHT enviado: ${bytesToHex(bs)}")
+            Log.i(TAG, "📤 Comando CLEAR WEIGHT enviado: ${bytesToHex(bs)}")
 
             val txIntent = Intent("SERIAL_RAW_DATA")
             txIntent.putExtra("port", portPath)
@@ -1253,7 +1328,7 @@ class HWFatHelper(private val context: Context) {
             outStream.write(bs)
             outStream.flush()
 
-            Log.d(TAG, "📤 Comando CALIBRACIÓN ALTURA enviado: ${bytesToHex(bs)} (${height} cm)")
+            Log.i(TAG, "📤 Comando CALIBRACIÓN ALTURA enviado: ${bytesToHex(bs)} ($height cm / $h mm)")
 
             val txIntent = Intent("SERIAL_RAW_DATA")
             txIntent.putExtra("port", portPath)
@@ -1266,53 +1341,4 @@ class HWFatHelper(private val context: Context) {
             false
         }
     }
-
-    /**
-     * Interpreta los bytes recibidos durante la calibración.
-     * Debe llamarse desde parseData() cuando NO estamos en medición.
-     */
-    fun parseCalibrationData(data: ByteArray, onResult: (CalibrationResult) -> Unit) {
-        var index = 0
-        while (index < data.size) {
-            if ((data[index].toInt() and 0xFF) == 0x28) {
-                if (index + 2 >= data.size) break
-                val length = data[index + 1].toInt() and 0xFF
-                if (index + length >= data.size) break
-
-                val checksum = calculateChecksum(data, index, length)
-                if (checksum != (data[index + length].toInt() and 0xFF)) {
-                    index++
-                    continue
-                }
-
-                val type = data[index + 2].toInt() and 0xFF
-                val subType = data[index + 3].toInt() and 0xFF
-
-                // type 0x73 = 's' = 115 (respuestas del dispositivo)
-                if (type == 115 && length >= 4) {
-                    when (subType) {
-                        45, 72, 32 -> { // 0x2D CALIBRATION_WEIGHT, 0x48 RESPONSE_0_DIAN, 0x20 RESPONSE_CLEAR
-                            onResult(CalibrationResult(CalibrationType.WEIGHT, CalibrationStatus.OK))
-                            return
-                        }
-                        30 -> { // 0x1E CALIBRATION_HEIGHT
-                            onResult(CalibrationResult(CalibrationType.HEIGHT, CalibrationStatus.OK))
-                            return
-                        }
-                        67 -> { // 0x43 FAT_ERR
-                            onResult(CalibrationResult(CalibrationType.UNKNOWN, CalibrationStatus.ERROR))
-                            return
-                        }
-                    }
-                }
-                index += length
-            } else {
-                index++
-            }
-        }
-    }
-
-    enum class CalibrationType { WEIGHT, HEIGHT, UNKNOWN }
-    enum class CalibrationStatus { OK, ERROR }
-    data class CalibrationResult(val type: CalibrationType, val status: CalibrationStatus)
 }

@@ -66,6 +66,7 @@ class MeasurementActivity : BaseActivity(), MeasurementController.Callbacks {
     private var pacienteFechaNacimiento = ""
     private var pacienteGenero = "M"
     private var pacienteTelefono = ""
+    private var currentResultadoId: Long = 0L
 
     // ── Vistas ────────────────────────────────────────────
     private lateinit var measurementResults: MeasurementResults
@@ -1708,9 +1709,10 @@ class MeasurementActivity : BaseActivity(), MeasurementController.Callbacks {
         }
 
         val idUsuarioWebFinal = pacienteActual?.id_usuario_web ?: pacienteId
-        Log.d(TAG, "💾 Guardando resultado: id_local=$pacienteIdLocal, id_usuario_web=$idUsuarioWebFinal")
+        Log.d(TAG, "💾 Guardando resultado: id_local=$pacienteIdLocal, id_usuario_web=$idUsuarioWebFinal, currentResultadoId=$currentResultadoId")
 
         val r = Resultado(
+            id_resultado = currentResultadoId,
             id_local = pacienteIdLocal,
             id_usuario_web = idUsuarioWebFinal,
             altura = if (state.height > 0) "%.1f".format(java.util.Locale.US, state.height) else "",
@@ -1719,7 +1721,7 @@ class MeasurementActivity : BaseActivity(), MeasurementController.Callbacks {
             grasa_corporal = if (state.fatRate > 0) "%.1f".format(java.util.Locale.US, state.fatRate) else "",
             grasa_corporal_kg = if (state.fatKg > 0) "%.1f".format(java.util.Locale.US, state.fatKg) else "",
             agua_corporal = if (state.waterRate > 0) "%.1f".format(java.util.Locale.US, state.waterRate) else "",
-            agua_corporal_kg = if (state.waterKg > 0) "%.1f".format(java.util.Locale.US, state.waterKg) else "",
+            agua_corporal_kg = if (state.waterKg > 0) "%.3f".format(java.util.Locale.US, state.waterKg) else "",
             masa_muscular = if (state.muscle > 0) "%.1f".format(java.util.Locale.US, state.muscle) else "",
             masa_libre_grasa = if (state.notFat > 0) "%.1f".format(java.util.Locale.US, state.notFat) else "",
             proteina = if (state.protein > 0) "%.1f".format(java.util.Locale.US, state.protein) else "",
@@ -1751,7 +1753,15 @@ class MeasurementActivity : BaseActivity(), MeasurementController.Callbacks {
             fecha_medicion = fecha
         )
 
-        runBlocking { dao.insertarResultado(r) }
+        runBlocking {
+            if (currentResultadoId == 0L) {
+                currentResultadoId = dao.insertarResultado(r)
+                Log.d(TAG, "💾 Nuevo resultado insertado localmente con ID: $currentResultadoId")
+            } else {
+                dao.actualizarResultado(r)
+                Log.d(TAG, "💾 Resultado local existente actualizado con ID: $currentResultadoId")
+            }
+        }
     }
 
     // ── Callbacks del Controller ──────────────────────────
@@ -1779,6 +1789,12 @@ class MeasurementActivity : BaseActivity(), MeasurementController.Callbacks {
                 "OXIGENO" -> Log.d(TAG, "   🫁 Oxígeno -> SpO2: ${state.spo2}%, PR: ${state.pulseRate}, PI: ${state.pi}")
                 "ECG" -> Log.d(TAG, "   ⚡ ECG -> HR: ${state.ecgResults?.heartRate}, ResCode: ${state.ecgResults?.resCode}")
             }
+
+            // ✅ Guardar automáticamente localmente en la BD y prefs al finalizar cada medición
+            Thread {
+                guardarResultadosEnBD()
+                saveAllResults()
+            }.start()
 
             controller.cancelStatusDelayed()
             showStatusMessage(getString(R.string.measurement_success), "#4CAF50")
