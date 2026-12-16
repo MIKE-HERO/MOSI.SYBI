@@ -6,6 +6,7 @@ import android.os.Environment
 import android.provider.Settings
 import android.util.Base64
 import android.util.Log
+import com.sybi.mosi.EmailSender
 import com.sybi.mosi.VideoLoopRemote
 import org.json.JSONObject
 import java.io.File
@@ -157,11 +158,67 @@ object RespaldoIdentidad {
      * Sin token no se escribe nada: un archivo a medias seria peor que ninguno,
      * porque la restauracion lo daria por bueno y la cabina seguiria sin activar.
      */
-    fun guardar(context: Context) {
+    /**
+     * La configuracion del correo, o null si no hay contrasena que conservar.
+     *
+     * Sin contrasena no se guarda nada: el resto (servidor, puerto, usuario)
+     * vive en DevicePrefs y tiene valores por defecto, asi que un respaldo de
+     * solo eso no arreglaria nada y en cambio taparia uno bueno mas antiguo.
+     */
+    private fun correoDelEquipo(context: Context): JSONObject? = try {
+        val cfg = EmailSender.cargarConfig(context)
+        if (cfg.pass.isBlank()) {
+            null
+        } else {
+            JSONObject()
+                .put("host", cfg.host)
+                .put("port", cfg.port)
+                .put("user", cfg.user)
+                .put("pass", cfg.pass)
+                .put("from", cfg.from)
+                .put("from_name", cfg.fromName)
+                .put("ssl", cfg.useSsl)
+        }
+    } catch (e: Throwable) {
+        // Throwable: leer la contrasena pasa por el almacen cifrado, y de ahi
+        // sale Tink, que no siempre lanza Exception. Que el correo no se pueda
+        // leer no puede impedir que se respalde el token.
+        Log.w(TAG, "No se pudo leer la config de correo para el respaldo: ${e.javaClass.simpleName}")
+        null
+    }
+
+    /** La contrasena del correo que haya en el respaldo, o "" si no hay. */
+    private fun correoDelRespaldo(context: Context): String = try {
+        leerRespaldo(context)?.optJSONObject("smtp")?.optString("pass").orEmpty()
+    } catch (e: Exception) {
+        ""
+    }
+
+    /**
+     * @param conservarCorreo si el equipo no tiene contrasena de correo que
+     *   guardar, mantiene la que ya hubiera en el respaldo en vez de borrarla.
+     *   Es lo correcto en cualquier respaldo rutinario: que el almacen cifrado
+     *   no entregue la contrasena --el Keystore roto, justo lo que hay que
+     *   sobrevivir-- se ve igual que no tenerla, y reescribir el archivo sin
+     *   ella destruiria la unica copia que quedaba, precisamente en el momento
+     *   en que hace falta.
+     *
+     *   Solo [EmailSender.guardarConfig] pasa false: ahi alguien acaba de
+     *   decidir cual es la configuracion buena, y si la dejo sin contrasena es
+     *   que la quiere sin contrasena.
+     */
+    fun guardar(context: Context, conservarCorreo: Boolean = true) {
         try {
             val token = MosiSecureStore.token(context)
-            if (!token.startsWith("MLMOSI_")) {
-                Log.d(TAG, "Sin token todavia: no se respalda la identidad")
+            val correo = correoDelEquipo(context)
+                ?: if (conservarCorreo) leerRespaldo(context)?.optJSONObject("smtp") else null
+            // Antes bastaba con no tener token para no escribir nada. Eso dejaba
+            // sin respaldo la configuracion del correo de una cabina todavia sin
+            // activar, que es justo la que mas manos pasa por encima. Ahora se
+            // escribe si hay algo que valga la pena conservar: el token, la
+            // contrasena del correo, o las dos.
+            if (!token.startsWith("MLMOSI_") && correo == null) {
+                Log.d(TAG, "Nada que respaldar todavia: ni token ni correo")
                 return
             }
             val prefs = context.getSharedPreferences("DevicePrefs", Context.MODE_PRIVATE)
@@ -181,6 +238,7 @@ object RespaldoIdentidad {
                     "videoloop_mute",
                     prefs.getBoolean(VideoLoopRemote.PREF_VIDEOLOOP_MEASUREMENT_MUTE, true)
                 )
+            if (correo != null) json.put("smtp", correo)
             val cifrado = cifrar(context, json.toString())
             // Cada copia en su propio try: que falte el permiso de
             // almacenamiento externo no puede impedir la copia interna, que es
@@ -232,25 +290,37 @@ object RespaldoIdentidad {
     fun respaldarSiHaceFalta(context: Context): Boolean {
         return try {
             val token = MosiSecureStore.token(context)
-            if (!token.startsWith("MLMOSI_")) return false
+            val clave = correoDelEquipo(context)?.optString("pass").orEmpty()
+            if (!token.startsWith("MLMOSI_") && clave.isBlank()) return false
 
             val interno = archivoInterno(context)
             val externo = archivoExterno()
-            // Comparar el token y no solo la existencia del archivo: una cabina
-            // reactivada tiene token nuevo y un respaldo que apunta al viejo,
-            // que no serviria para restaurar nada.
+            // Comparar el contenido y no solo la existencia del archivo: una
+            // cabina reactivada tiene token nuevo y un respaldo que apunta al
+            // viejo, que no serviria para restaurar nada. Lo mismo vale para la
+            // contrasena del correo: un respaldo escrito antes de que alguien la
+            // tecleara existe, pero no la trae, y sin mirarla nunca se
+            // reescribiria.
             val alDia = { file: java.io.File ->
                 try {
-                    file.exists() &&
+                    val json = if (file.exists()) {
                         descifrar(context, file.readText())?.let { JSONObject(it) }
-                            ?.optString("token") == token
+                    } else {
+                        null
+                    }
+                    json != null && respaldoAlDia(
+                        tokenRespaldo = json.optString("token"),
+                        claveRespaldo = json.optJSONObject("smtp")?.optString("pass").orEmpty(),
+                        token = token,
+                        clave = clave
+                    )
                 } catch (e: Exception) {
                     false
                 }
             }
             if (alDia(interno) && alDia(externo)) return false
 
-            Log.d(TAG, "El respaldo de identidad falta o va por detrás: se reescribe")
+            Log.d(TAG, "El respaldo falta o va por detrás: se reescribe")
             guardar(context)
             true
         } catch (e: Exception) {
@@ -382,4 +452,97 @@ object RespaldoIdentidad {
             return false
         }
     }
+
+    /**
+     * Devuelve la configuracion del correo si la cabina se quedo sin ella.
+     *
+     * Va aparte de [restaurarSiHaceFalta] a proposito, y sin mirar
+     * PREF_RESTAURADO, por tres razones:
+     *
+     *  - La identidad solo se restaura cuando falta el token. La contrasena del
+     *    correo se puede perder con el token intacto: basta con que el Keystore
+     *    entregue una llave maestra nueva, y entonces el almacen cifrado se abre
+     *    sin problema pero esta vacio. Desde fuera parece que la cabina funciona.
+     *  - PREF_RESTAURADO existe para no repetir la restauracion de una
+     *    reinstalacion. El Keystore puede romperse cuantas veces quiera, asi que
+     *    esa marca dejaria la cabina recuperada una sola vez.
+     *  - Perder el correo no deja la cabina fuera de servicio, solo deja de
+     *    mandar resultados. Nadie se entera hasta que un paciente reclama.
+     *
+     * Si alguien borro la contrasena a proposito, [guardar] reescribe el
+     * respaldo sin ella en ese mismo momento, asi que no vuelve sola.
+     *
+     * @return true si restauro algo.
+     */
+    fun restaurarCorreoSiHaceFalta(context: Context): Boolean {
+        return try {
+            val actual = EmailSender.cargarConfig(context)
+            if (actual.pass.isNotBlank()) return false
+
+            val smtp = leerRespaldo(context)?.optJSONObject("smtp") ?: return false
+            val clave = smtp.optString("pass").orEmpty()
+            if (clave.isBlank()) return false
+
+            val recuperada = fusionarCorreo(
+                respaldo = EmailSender.Config(
+                    host = smtp.optString("host"),
+                    port = smtp.optInt("port", 0),
+                    user = smtp.optString("user"),
+                    pass = clave,
+                    from = smtp.optString("from"),
+                    fromName = smtp.optString("from_name"),
+                    useSsl = smtp.optBoolean("ssl", true)
+                ),
+                actual = actual,
+                respaldoTraeSsl = smtp.has("ssl")
+            )
+            EmailSender.guardarConfig(context, recuperada)
+            Log.i(TAG, "📧 Configuración de correo restaurada desde el respaldo")
+            true
+        } catch (e: Throwable) {
+            // Throwable: por aqui pasan el almacen cifrado y Tink.
+            Log.e(TAG, "No se pudo restaurar el correo: ${e.javaClass.simpleName}: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * Combina lo que trae el respaldo con lo que el equipo tiene hoy.
+     *
+     * La contrasena siempre viene del respaldo --es lo que se perdio-- pero el
+     * resto solo se pisa si el respaldo trae algo util. Un respaldo de hace
+     * meses no tiene por que saber mas que la configuracion de hoy sobre el
+     * servidor, el puerto o el remitente: si alguien los cambio despues, pisarlos
+     * cambiaria una averia por otra mas dificil de ver.
+     *
+     * Aparte y pura para poder probarla: es la decision que determina con que
+     * configuracion se queda la cabina, y equivocarse aqui se ve como "el correo
+     * no sale" sin ninguna pista mas.
+     */
+    internal fun fusionarCorreo(
+        respaldo: EmailSender.Config,
+        actual: EmailSender.Config,
+        respaldoTraeSsl: Boolean
+    ): EmailSender.Config = EmailSender.Config(
+        host = respaldo.host.ifBlank { actual.host },
+        port = respaldo.port.takeIf { it in 1..65535 } ?: actual.port,
+        user = respaldo.user.ifBlank { actual.user },
+        pass = respaldo.pass,
+        from = respaldo.from.ifBlank { actual.from },
+        fromName = respaldo.fromName.ifBlank { actual.fromName },
+        useSsl = if (respaldoTraeSsl) respaldo.useSsl else actual.useSsl
+    )
+
+    /**
+     * Si el respaldo que hay en disco ya refleja lo que el equipo tiene.
+     *
+     * Pura y aparte por la misma razon: decidir mal aqui reescribe el respaldo
+     * en un momento en que lo unico bueno que queda es el propio respaldo.
+     */
+    internal fun respaldoAlDia(
+        tokenRespaldo: String,
+        claveRespaldo: String,
+        token: String,
+        clave: String
+    ): Boolean = tokenRespaldo == token && (clave.isBlank() || claveRespaldo == clave)
 }

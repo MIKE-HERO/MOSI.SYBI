@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKeys
 import com.sybi.mosi.integration.AlmacenLocalCifrado
+import com.sybi.mosi.integration.RespaldoIdentidad
 import java.io.File
 import java.util.Properties
 import javax.activation.DataHandler
@@ -147,6 +148,16 @@ object EmailSender {
             .putBoolean(PREF_SSL, config.useSsl)
             .apply()
         securePrefs(context).edit().putString(PREF_PASS, config.pass).apply()
+        // Respaldo inmediato: si el Keystore se rompe o alguien reinstala el
+        // APK, esta es la unica copia de la contrasena que queda. Escribirla
+        // aqui y no en el arranque significa que una cabina que se configura y
+        // se apaga el mismo dia ya la tiene a salvo.
+        //
+        // Tambien cubre el caso contrario: si se guarda sin contrasena --porque
+        // alguien la borro a proposito-- el respaldo se reescribe sin ella, asi
+        // que no reaparece sola en el siguiente arranque.
+        runCatching { RespaldoIdentidad.guardar(context, conservarCorreo = false) }
+            .onFailure { Log.w(TAG, "No se pudo respaldar la config de correo: ${it.javaClass.simpleName}") }
     }
 
     fun estaConfigurado(context: Context): Boolean = cargarConfig(context).esValida()
