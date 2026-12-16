@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.util.Log
 import com.sybi.mosi.DailyReportManager
+import com.sybi.mosi.integration.MosiIntermitenciaRed
 
 /**
  * Monitorea el estado de la conexión a internet en segundo plano para registrar
@@ -31,11 +32,15 @@ object NetworkMonitor {
                 override fun onAvailable(network: Network) {
                     Log.d(TAG, "🌐 Conexión a internet disponible")
                     DailyReportManager.recordInternetRestored(appContext)
+                    // El reporte diario queda en la cabina; esto ademas lo sube
+                    // al panel como evento de intermitencia del servicio.
+                    MosiIntermitenciaRed.registrarRecuperacion(appContext)
                 }
 
                 override fun onLost(network: Network) {
                     Log.w(TAG, "⚠️ Conexión a internet perdida")
                     DailyReportManager.recordInternetLost(appContext)
+                    MosiIntermitenciaRed.registrarPerdida(appContext)
                 }
             })
             isRegistered = true
