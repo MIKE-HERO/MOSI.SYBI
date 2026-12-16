@@ -336,6 +336,38 @@ class MosiApiClient(private val context: Context) {
         post("/api/mosi_telemedicina_evento.php", body, authenticated = true)
     }
 
+    /**
+     * Intermitencia del servicio de internet: a que hora se perdio la conexion
+     * y a que hora volvio.
+     *
+     * Viaja por el mismo canal de eventos que la telemedicina a proposito: es la
+     * bitacora de eventos de la cabina, y el panel ya la lee entera. Lo que la
+     * distingue es el tipo de evento y que trae las dos horas del corte.
+     */
+    fun reportarIntermitenciaRed(
+        incidenteId: String,
+        inicioIso: String,
+        finIso: String,
+        duracionSegundos: Long,
+        requestId: String = UUID.randomUUID().toString()
+    ) {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else {
+            @Suppress("DEPRECATION") info.versionCode.toLong()
+        }
+        val body = JSONObject()
+            .put("request_id", requestId.ifBlank { UUID.randomUUID().toString() })
+            .put("numero_serie", requireSerial())
+            .put("sesion_id", incidenteId.ifBlank { "red-$inicioIso" }.take(120))
+            .put("evento", "intermitencia")
+            .put("inicio_offline", inicioIso)
+            .put("fin_offline", finIso)
+            .put("duracion_segundos", duracionSegundos)
+            .put("version_code", versionCode)
+            .put("version_name", info.versionName.orEmpty())
+        post("/api/mosi_telemedicina_evento.php", body, authenticated = true)
+    }
+
     fun technicalTelemetry(
         pendingSync: Int,
         recentErrors: Int,

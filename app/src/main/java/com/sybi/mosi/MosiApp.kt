@@ -49,6 +49,12 @@ class MosiApp : Application() {
         // Registrar incidente de reencendido/arranque y monitoreo de conectividad para el reporte diario
         DailyReportManager.recordBootIncident(this)
         com.sybi.mosi.network.NetworkMonitor.start(this)
+        // Si la conexion volvio mientras la cabina estaba apagada, el corte
+        // quedo abierto en disco y nadie lo cerro: se reporta ahora. Fuera del
+        // hilo principal porque revisa las interfaces de red.
+        CoroutineScope(Dispatchers.IO).launch {
+            com.sybi.mosi.integration.MosiIntermitenciaRed.revisarPendiente(this@MosiApp)
+        }
 
         // Estos trabajos no se programan hasta que la cabina tiene un token individual.
         MosiTelemetryWorker.schedule(this)
