@@ -283,6 +283,93 @@ object VideoLoopRemote {
     }
 
     // ==========================================
+    // RECUPERACIÓN DEL ENLACE
+    // ==========================================
+
+    /** Cómo se volvió a encontrar VideoLoop, para que el panel lo sepa. */
+    enum class Via { GUARDADA, SUGERIDA, DIFUSION }
+
+    /** Resultado de [recuperar]: dónde apareció, por qué vía, o por qué no. */
+    data class Recuperacion(
+        val encontrado: Boolean,
+        val host: String? = null,
+        val puerto: Int? = null,
+        val via: Via? = null,
+        val detalle: String? = null,
+    )
+
+    /**
+     * Vuelve a encontrar al VideoLoop de esta cabina y deja guardada su dirección.
+     *
+     * Prueba tres cosas en orden, de la más barata a la más lenta:
+     *
+     *  1. La dirección guardada. Si responde, no se había perdido nada.
+     *  2. La que sugiera el panel, que es la que el propio VideoLoop le reportó
+     *     por internet. Cubre el caso que la difusión no cubre: redes de clínica
+     *     con los clientes aislados entre sí o en VLAN distinta, donde el
+     *     broadcast no llega aunque los dos equipos estén encendidos.
+     *  3. La búsqueda por difusión, que es la que funciona cuando VideoLoop no
+     *     tiene internet y el panel no sabe nada de él.
+     *
+     * En los tres casos vale la respuesta a una orden real con la clave, no un
+     * simple "hay algo en esa IP": en una clínica con dos quioscos, responder no
+     * significa ser el nuestro. Solo se guarda lo que acepta la clave.
+     *
+     * Si la clave guardada ya no es la que tiene VideoLoop, esto no puede hacer
+     * nada: nadie contestará. Ese caso se arregla desde el panel, no desde aquí.
+     */
+    suspend fun recuperar(context: Context, ipSugerida: String? = null): Recuperacion =
+        withContext(Dispatchers.IO) {
+            val clave = getSavedKey(context)
+            if (clave.isEmpty()) {
+                return@withContext Recuperacion(false, detalle = "La cabina no tiene la clave de VideoLoop")
+            }
+
+            val guardadoHost = getSavedHost(context)
+            val guardadoPuerto = getSavedPort(context)
+            if (send("GET", guardadoHost, guardadoPuerto, "/status", null, clave).ok) {
+                Log.i(TAG, "✅ VideoLoop sigue en $guardadoHost:$guardadoPuerto")
+                return@withContext Recuperacion(true, guardadoHost, guardadoPuerto, Via.GUARDADA)
+            }
+
+            val sugerida = ipSugerida?.trim().orEmpty()
+            if (sugerida.isNotEmpty()) {
+                val host = sugerida.substringBefore(':')
+                val puerto = sugerida.substringAfter(':', "").toIntOrNull() ?: guardadoPuerto
+                if (host != guardadoHost || puerto != guardadoPuerto) {
+                    if (send("GET", host, puerto, "/status", null, clave).ok) {
+                        saveHostPort(context, "$host:$puerto")
+                        Log.i(TAG, "🔁 VideoLoop recuperado en $host:$puerto (lo dijo el panel)")
+                        return@withContext Recuperacion(true, host, puerto, Via.SUGERIDA)
+                    }
+                }
+            }
+
+            val hallado = discover(context, clave)
+            if (hallado != null) {
+                val host = hallado.substringBefore(':')
+                val puerto = hallado.substringAfter(':', "").toIntOrNull() ?: DEFAULT_PORT
+                if (send("GET", host, puerto, "/status", null, clave).ok) {
+                    saveHostPort(context, hallado)
+                    Log.i(TAG, "🔁 VideoLoop recuperado en $hallado (búsqueda en la red)")
+                    return@withContext Recuperacion(true, host, puerto, Via.DIFUSION)
+                }
+                // Respondió al sondeo pero no acepta la clave: es el VideoLoop de
+                // otro quiosco. Guardarlo dejaría a esta cabina mandando órdenes
+                // a una pantalla ajena.
+                return@withContext Recuperacion(
+                    false,
+                    detalle = "Se encontró un VideoLoop en $hallado, pero no acepta esta clave"
+                )
+            }
+
+            Recuperacion(
+                false,
+                detalle = "No respondió en $guardadoHost:$guardadoPuerto ni apareció al buscarlo en la red"
+            )
+        }
+
+    // ==========================================
     // EMPAREJAMIENTO AUTOMÁTICO
     // ==========================================
 

@@ -206,28 +206,39 @@ class VideoLoopControlActivity : BaseActivity() {
         VideoLoopRemote.saveKey(this, etVideoKey.text.toString())
     }
 
-    /** Busca en la red el VideoLoop que tiene la clave escrita y rellena su IP. */
+    /**
+     * Recupera el enlace con VideoLoop y deja su dirección guardada.
+     *
+     * Es la misma función que el panel dispara en remoto, para que el botón de
+     * aquí y el de allá no puedan comportarse distinto. Prueba la dirección
+     * guardada antes de buscar: si no se había perdido nada, termina al momento.
+     */
     private fun buscarVideoLoop() {
-        val key = etVideoKey.text.toString().trim()
-        if (key.isEmpty()) {
+        // Si el técnico acaba de teclear la clave que ve en la pantalla, esa
+        // manda sobre la guardada: para eso la escribió.
+        val escrita = etVideoKey.text.toString().trim()
+        if (escrita.isNotEmpty()) VideoLoopRemote.saveKey(this, escrita)
+        if (VideoLoopRemote.getSavedKey(this).isEmpty()) {
             Toast.makeText(this, "Escribe primero la clave que muestra VideoLoop", Toast.LENGTH_SHORT).show()
             return
         }
+
         btnFindVideo.isEnabled = false
         btnFindVideo.text = "Buscando…"
         lifecycleScope.launch {
-            val found = VideoLoopRemote.discover(this@VideoLoopControlActivity, key)
+            val r = VideoLoopRemote.recuperar(this@VideoLoopControlActivity)
             btnFindVideo.isEnabled = true
             btnFindVideo.text = "🔎  Buscar automáticamente"
-            if (found != null) {
-                etVideoIp.setText(found)
+            if (r.encontrado) {
+                val donde = "${r.host}:${r.puerto}"
+                etVideoIp.setText(donde)
                 guardarConexionVideo()
-                Toast.makeText(this@VideoLoopControlActivity, "✅ VideoLoop encontrado en $found", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this@VideoLoopControlActivity, "✅ VideoLoop en $donde", Toast.LENGTH_SHORT).show()
                 refresh()
             } else {
                 Toast.makeText(
                     this@VideoLoopControlActivity,
-                    "❌ No se encontró VideoLoop. Verifica que esté encendido, en la misma red y con la misma clave.",
+                    "❌ ${r.detalle ?: "No se encontró VideoLoop"}. Verifica que esté encendido, en la misma red y con la misma clave.",
                     Toast.LENGTH_LONG
                 ).show()
             }

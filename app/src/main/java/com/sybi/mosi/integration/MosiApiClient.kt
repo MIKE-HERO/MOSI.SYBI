@@ -57,6 +57,27 @@ data class LogoInicioRemotoDto(val archivo: String, val url: String)
  */
 data class MosiReactivacion(val codigo: String, val numeroSerie: String)
 
+/**
+ * Un encargo del panel que se mira al momento: volver a buscar el VideoLoop,
+ * decir si el correo esta configurado, recibir una cuenta nueva.
+ *
+ * Va por un carril propio del sondeo, separado de [MosiOrden]: esa se consume
+ * al entregarse, asi que si compartieran sitio, pedir un diagnostico cancelaria
+ * un rescate a medias.
+ */
+data class MosiTarea(
+    val tipo: String,
+    val nonce: String,
+    val venceEnSegundos: Long,
+    val datos: JSONObject
+) {
+    companion object {
+        const val VIDEOLOOP_RESCATE = "videoloop_rescate"
+        const val CORREO_ESTADO = "correo_estado"
+        const val CORREO_CONFIGURAR = "correo_configurar"
+    }
+}
+
 data class MosiSondeo(
     val orden: MosiOrden?,
     val logoInicio: LogoInicioRemotoDto?,
@@ -64,7 +85,9 @@ data class MosiSondeo(
      * Clave nueva de VideoLoop, si el panel acaba de enlazar uno con esta
      * cabina. Viene una sola vez: el servidor la borra al entregarla.
      */
-    val videoloopClave: String?
+    val videoloopClave: String?,
+    /** El encargo que el panel dejo para esta cabina, si hay alguno. */
+    val tarea: MosiTarea? = null
 )
 
 /** Una tarea que el panel dejo para esta cabina. Hoy solo hay una clase. */
@@ -484,7 +507,17 @@ class MosiApiClient(private val context: Context) {
         val clave = datos?.optString("videoloop_clave").orEmpty().trim()
         val videoloopClave = clave.takeIf { it.length in 4..32 && it.none(Char::isWhitespace) }
 
-        return MosiSondeo(orden, logoInicio, videoloopClave)
+        val tareaJson = datos?.optJSONObject("tarea")
+        val tareaNonce = tareaJson?.optString("nonce").orEmpty()
+        val tareaTipo = tareaJson?.optString("tipo").orEmpty()
+        val tarea = if (tareaJson == null || tareaNonce.isBlank() || tareaTipo.isBlank()) null else MosiTarea(
+            tipo = tareaTipo,
+            nonce = tareaNonce,
+            venceEnSegundos = tareaJson.optLong("vence_en_segundos", 120L),
+            datos = tareaJson.optJSONObject("datos") ?: JSONObject()
+        )
+
+        return MosiSondeo(orden, logoInicio, videoloopClave, tarea)
     }
 
     /**
@@ -497,6 +530,21 @@ class MosiApiClient(private val context: Context) {
             .put("nonce", nonce)
         if (error != null) cuerpo.put("error", error) else cuerpo.put("datos", datos ?: JSONObject())
         post("/api/mosi_diagnostico_reportar.php", cuerpo, authenticated = true)
+    }
+
+    /**
+     * Entrega el resultado de un encargo del panel.
+     *
+     * Lleva el nonce porque el resultado puede llegar tarde: si quien lo pidio
+     * ya encargo otra cosa, el servidor lo descarta en vez de pisar lo nuevo.
+     */
+    fun reportarTarea(tipo: String, nonce: String, datos: JSONObject?, error: String?) {
+        val cuerpo = JSONObject()
+            .put("numero_serie", requireSerial())
+            .put("tipo", tipo)
+            .put("nonce", nonce)
+        if (error != null) cuerpo.put("error", error.take(300)) else cuerpo.put("datos", datos ?: JSONObject())
+        post("/api/mosi_tarea_reportar.php", cuerpo, authenticated = true)
     }
 
     private fun post(

@@ -142,6 +142,13 @@ object MosiOrdenesPoller {
             }
         }
 
+        // Los encargos del panel que se miran al momento. Van antes que la
+        // orden porque son los que tienen a alguien esperando en pantalla.
+        sondeo.tarea?.let { tarea ->
+            Log.d(TAG, "🧰 Tarea recibida: ${tarea.tipo} (${tarea.nonce.take(8)}…)")
+            atenderTarea(context, api, tarea)
+        }
+
         val orden = sondeo.orden ?: return INTERVALO_MS
 
         Log.d(TAG, "📋 Orden recibida: ${orden.tipo} (${orden.nonce.take(8)}…)")
@@ -150,6 +157,74 @@ object MosiOrdenesPoller {
             else -> Log.w(TAG, "Orden de tipo desconocido: ${orden.tipo}. Se ignora.")
         }
         return INTERVALO_MS
+    }
+
+    /**
+     * Atiende un encargo del panel y contesta siempre, aunque sea para decir
+     * que no se pudo: al otro lado hay alguien mirando un modal, y el silencio
+     * solo se traduce en esperar hasta que caduque sin saber por que.
+     */
+    private suspend fun atenderTarea(context: Context, api: MosiApiClient, tarea: MosiTarea) {
+        try {
+            when (tarea.tipo) {
+                MosiTarea.VIDEOLOOP_RESCATE -> {
+                    val sugerida = tarea.datos.optString("ip_sugerida").takeIf { it.isNotBlank() }
+                    val r = com.sybi.mosi.VideoLoopRemote.recuperar(context, sugerida)
+                    val datos = org.json.JSONObject()
+                        .put("encontrado", r.encontrado)
+                        .put("host", r.host ?: org.json.JSONObject.NULL)
+                        .put("puerto", r.puerto ?: org.json.JSONObject.NULL)
+                        .put("via", r.via?.name?.lowercase() ?: org.json.JSONObject.NULL)
+                        .put("detalle", r.detalle ?: org.json.JSONObject.NULL)
+                    api.reportarTarea(tarea.tipo, tarea.nonce, datos, null)
+                }
+
+                MosiTarea.CORREO_ESTADO -> {
+                    api.reportarTarea(tarea.tipo, tarea.nonce, estadoDelCorreo(context), null)
+                }
+
+                MosiTarea.CORREO_CONFIGURAR -> {
+                    val usuario = tarea.datos.optString("usuario").trim()
+                    val password = tarea.datos.optString("password")
+                    if (usuario.isBlank() || password.isBlank()) {
+                        // El servidor borra la contrasena del archivo en cuanto
+                        // la entrega, asi que si la tarea se reintentara llegaria
+                        // sin ella. Mejor decirlo que guardar una cuenta a medias.
+                        api.reportarTarea(tarea.tipo, tarea.nonce, null, "El panel no mando correo y contrasena")
+                        return
+                    }
+                    val anterior = com.sybi.mosi.EmailSender.cargarConfig(context)
+                    com.sybi.mosi.EmailSender.guardarConfig(
+                        context,
+                        anterior.copy(user = usuario, pass = password, from = usuario)
+                    )
+                    Log.i(TAG, "📧 Cuenta de correo configurada desde el panel")
+                    api.reportarTarea(tarea.tipo, tarea.nonce, estadoDelCorreo(context), null)
+                }
+
+                else -> {
+                    Log.w(TAG, "Tarea de tipo desconocido: ${tarea.tipo}")
+                    api.reportarTarea(tarea.tipo, tarea.nonce, null, "Esta cabina no sabe hacer eso todavia")
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "La tarea ${tarea.tipo} fallo: ${e.message}")
+            runCatching { api.reportarTarea(tarea.tipo, tarea.nonce, null, "La cabina no pudo: ${e.message}") }
+        }
+    }
+
+    /**
+     * Si el envio de correo esta listo y con que cuenta.
+     *
+     * La contrasena no sale de la cabina ni enmascarada: lo que el panel
+     * necesita saber es si esta puesta, y eso es un si o un no.
+     */
+    private fun estadoDelCorreo(context: Context): org.json.JSONObject {
+        val config = com.sybi.mosi.EmailSender.cargarConfig(context)
+        return org.json.JSONObject()
+            .put("configurado", com.sybi.mosi.EmailSender.estaConfigurado(context))
+            .put("usuario", config.user.ifBlank { org.json.JSONObject.NULL })
+            .put("servidor", "${config.host}:${config.port}")
     }
 
     /**
