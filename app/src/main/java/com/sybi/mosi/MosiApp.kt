@@ -76,6 +76,12 @@ class MosiApp : Application() {
             NavegacionSistema.reconciliar(this@MosiApp)
         }
 
+        // Los cuatro momentos de la app -- arranque, segundo plano, vuelta al
+        // frente y cierre -- a la bitacora del panel. Se registra aqui, antes
+        // que nada que pueda tardar, para que el arranque quede anotado aunque
+        // algo de lo de abajo falle.
+        com.sybi.mosi.integration.MosiCicloVida.registrar(this)
+
         // Saber en que pantalla esta el quiosco. Lo consulta el actualizador antes de instalar
         // nada: una instalacion reinicia la app, y hacerlo con un paciente en la toma de signos
         // o en teleconsulta le corta la sesion a mitad.

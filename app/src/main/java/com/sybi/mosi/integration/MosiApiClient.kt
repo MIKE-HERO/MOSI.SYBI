@@ -338,6 +338,39 @@ class MosiApiClient(private val context: Context) {
         post(MosiSecureStore.rutaEventoActualizacion(context), body, authenticated = true)
     }
 
+    /**
+     * Eventos de la propia app, a la misma bitacora que el resto: los cinco
+     * momentos del ciclo de vida y la medicion que se quedo a medias.
+     *
+     * Va aparte de [reportarEventoTelemedicina] para no ensanchar la lista
+     * blanca de aquella: lo que entra ahi son consultas, y una comprobacion que
+     * admite de todo deja de comprobar nada.
+     */
+    fun reportarEventoApp(
+        evento: String,
+        detalle: String? = null,
+        requestId: String = UUID.randomUUID().toString()
+    ) {
+        val permitidos = setOf(
+            "app_arranque", "app_primer_plano", "app_segundo_plano", "app_cierre", "app_caida",
+            "medicion_parcial",
+        )
+        require(evento in permitidos) { "Evento de app no válido" }
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else {
+            @Suppress("DEPRECATION") info.versionCode.toLong()
+        }
+        val body = JSONObject()
+            .put("request_id", requestId.ifBlank { UUID.randomUUID().toString() })
+            .put("numero_serie", requireSerial())
+            .put("sesion_id", "app-$requestId".take(120))
+            .put("evento", evento)
+            .put("version_code", versionCode)
+            .put("version_name", info.versionName.orEmpty())
+        if (!detalle.isNullOrBlank()) body.put("detalle", detalle.take(300))
+        post("/api/mosi_telemedicina_evento.php", body, authenticated = true)
+    }
+
     fun reportarEventoTelemedicina(
         event: String,
         sessionId: String,
@@ -369,11 +402,20 @@ class MosiApiClient(private val context: Context) {
      * bitacora de eventos de la cabina, y el panel ya la lee entera. Lo que la
      * distingue es el tipo de evento y que trae las dos horas del corte.
      */
+    /**
+     * Ademas de las horas que marca el reloj de la cabina, se envia cuanto hace
+     * que ocurrio cada extremo del corte, medido justo al mandar el reporte. El
+     * servidor usa eso para anclar el incidente a SU reloj: una cabina con la
+     * hora o la zona mal puesta -- que es lo normal en un equipo sin SIM y sin
+     * nadie que lo configure -- dejaba el corte situado en el futuro.
+     */
     fun reportarIntermitenciaRed(
         incidenteId: String,
         inicioIso: String,
         finIso: String,
         duracionSegundos: Long,
+        haceSegundosInicio: Long,
+        haceSegundosFin: Long,
         requestId: String = UUID.randomUUID().toString()
     ) {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -388,6 +430,8 @@ class MosiApiClient(private val context: Context) {
             .put("inicio_offline", inicioIso)
             .put("fin_offline", finIso)
             .put("duracion_segundos", duracionSegundos)
+            .put("hace_segundos_inicio", haceSegundosInicio)
+            .put("hace_segundos_fin", haceSegundosFin)
             .put("version_code", versionCode)
             .put("version_name", info.versionName.orEmpty())
         post("/api/mosi_telemedicina_evento.php", body, authenticated = true)
