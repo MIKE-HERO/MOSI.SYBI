@@ -195,12 +195,26 @@ object ClienteLogoCache {
      * acentos, etc.) sin tocar esquema/host/puerto.
      */
     private fun normalizarUrl(url: String): URL {
-        return try {
+        val normalizada = try {
             URI(url).toURL()
         } catch (e: Exception) {
             val tmp = URL(url)
             URI(tmp.protocol, tmp.userInfo, tmp.host, tmp.port, tmp.path, tmp.query, null).toURL()
         }
+        return exigirHttps(normalizada)
+    }
+
+    /**
+     * Las URLs de las imagenes las decide el servidor, no la cabina: si alguna
+     * llegara sin cifrar, esta descarga la sacaria a la red en claro. Y no pasa
+     * por OkHttp, asi que aqui no hay cliente que pueda negarse. Se comprueba a
+     * mano antes de abrir nada.
+     */
+    private fun exigirHttps(url: URL): URL {
+        if (!url.protocol.equals("https", ignoreCase = true)) {
+            throw java.io.IOException("Se rechaza una URL sin cifrar: ${url.protocol}://${url.host}")
+        }
+        return url
     }
 
     private fun intentarDescargar(dir: File, idCliente: String, slot: String, url: String, ext: String): String? {

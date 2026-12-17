@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import com.sybi.mosi.network.soloCifrado
 
 object SpeedTestHelper {
     private const val TAG = "SpeedTestHelper"
@@ -41,6 +42,7 @@ object SpeedTestHelper {
     // pool de conexiones y no se vuelve a resolver DNS en cada una.
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .soloCifrado()
             .connectTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .readTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .writeTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)

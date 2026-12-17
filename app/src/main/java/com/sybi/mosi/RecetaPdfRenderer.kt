@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.View
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import java.io.ByteArrayOutputStream
@@ -84,6 +85,11 @@ object RecetaPdfRenderer {
                 // Las recetas traen logos por URL absoluta; sin esto no cargarían.
                 wv.settings.blockNetworkImage = false
                 wv.settings.loadsImagesAutomatically = true
+                // Esos logos vienen del servidor por HTTPS. Si alguno llegara con
+                // una URL sin cifrar, el WebView lo pediria igual y la receta (con
+                // el nombre del paciente dentro) saldria en claro a la red de la
+                // clinica. Asi no: se queda sin logo antes que sin cifrar.
+                wv.settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 wv.setBackgroundColor(Color.WHITE)
 
                 wv.webViewClient = object : WebViewClient() {

@@ -36,6 +36,7 @@ import okhttp3.Request
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
+import com.sybi.mosi.network.soloCifrado
 
 class BasicSettingsActivity : BaseActivity() {
 
@@ -578,6 +579,7 @@ class BasicSettingsActivity : BaseActivity() {
             val ipPublica = withContext(Dispatchers.IO) {
                 try {
                     val client = OkHttpClient.Builder()
+                        .soloCifrado()
                         .connectTimeout(5, TimeUnit.SECONDS)
                         .readTimeout(5, TimeUnit.SECONDS)
                         .build()

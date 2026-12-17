@@ -22,6 +22,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import com.sybi.mosi.network.soloCifrado
 
 data class MosiRelease(
     val tagName: String,
@@ -54,6 +55,7 @@ class UpdateManager(private val context: Context) {
     }
 
     private val client = OkHttpClient.Builder()
+        .soloCifrado()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)

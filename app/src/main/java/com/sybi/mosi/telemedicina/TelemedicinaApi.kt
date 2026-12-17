@@ -17,6 +17,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
+import com.sybi.mosi.network.soloCifrado
 
 class TelemedicinaException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
@@ -68,6 +69,7 @@ class TelemedicinaApi(telemedicinaUrl: String) {
     private val origen: HttpUrl = paginaUrl.newBuilder().encodedPath("/").query(null).build()
 
     private val client = OkHttpClient.Builder()
+        .soloCifrado()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
