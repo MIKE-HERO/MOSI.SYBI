@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Politica de cifrado del trafico de la cabina.
+
+    La regla que se busca es simple de decir y menos simple de escribir:
+    nada que salga a internet puede ir en claro, y el enlace con los
+    aparatos de la propia clinica (VideoLoop y la impresora) tiene que
+    seguir funcionando.
+
+    Android no deja expresarlo asi. En una etiqueta de dominio solo caben
+    nombres o IPs literales, no rangos: no hay forma de decir "permitido
+    en 192.168.x.x, prohibido en todo lo demas". Y las IPs de VideoLoop y
+    de la impresora las descubre la cabina en cada clinica, asi que no se
+    pueden enumerar aqui.
+
+    De modo que la base queda permisiva (es lo que mantiene vivo el
+    enlace local) y se prohibe el texto plano uno por uno en todos los
+    servicios a los que la cabina llama por internet. Eso cubre lo que la
+    plataforma vigila y la app no puede: el WebView y las descargas que
+    usan HttpURLConnection, como los logos, donde no hay un cliente
+    OkHttp de por medio que pueda negarse.
+
+    El hueco que deja, un dominio nuevo que nadie anadio aqui, lo tapa la
+    otra mitad de la politica, que vive en el codigo: los clientes OkHttp
+    que hablan con internet se construyen sin ConnectionSpec.CLEARTEXT,
+    asi que rechazan cualquier URL sin cifrar sea cual sea el host,
+    tambien si aparece a mitad de una redireccion.
+
+    Al anadir un servicio nuevo, anadelo tambien aqui.
+-->
+<network-security-config>
+
+    <!-- Imprescindible para VideoLoop (8080) y la impresora IPP de la
+         clinica, que hablan sin cifrar y no se pueden cambiar desde la
+         cabina. -->
+    <base-config cleartextTrafficPermitted="true" />
+
+    <!-- Panel y APIs de SYBI. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">sybiml.com</domain>
+        <domain includeSubdomains="true">sybiml3.com</domain>
+    </domain-config>
+
+    <!-- Telemedicina: Firestore. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">googleapis.com</domain>
+    </domain-config>
+
+    <!-- Actualizaciones del APK: la API de releases y el almacen de
+         donde se baja el archivo. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
+    </domain-config>
+
+    <!-- Diagnostico de red: medicion, latencia e IP publica. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">cloudflare.com</domain>
+        <domain includeSubdomains="true">ipify.org</domain>
+        <domain includeSubdomains="true">google.com</domain>
+    </domain-config>
+
+    <!-- Pruebas de camara y microfono que se abren en el navegador. -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">webcamtests.com</domain>
+        <domain includeSubdomains="true">mictests.com</domain>
+    </domain-config>
+
+</network-security-config>

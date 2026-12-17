@@ -105,11 +105,26 @@ object LogoInicioRemoto {
      * ya pasa con los logos del cliente: `URL.openConnection()` los manda
      * crudos e IIS contesta 400. Se reconstruye la URI codificando el path.
      */
-    private fun normalizarUrl(url: String): URL = try {
-        URI(url).toURL()
-    } catch (e: Exception) {
-        val tmp = URL(url)
-        URI(tmp.protocol, tmp.userInfo, tmp.host, tmp.port, tmp.path, tmp.query, null).toURL()
+    private fun normalizarUrl(url: String): URL = exigirHttps(
+        try {
+            URI(url).toURL()
+        } catch (e: Exception) {
+            val tmp = URL(url)
+            URI(tmp.protocol, tmp.userInfo, tmp.host, tmp.port, tmp.path, tmp.query, null).toURL()
+        }
+    )
+
+    /**
+     * Las URLs de las imagenes las decide el servidor, no la cabina: si alguna
+     * llegara sin cifrar, esta descarga la sacaria a la red en claro. Y no pasa
+     * por OkHttp, asi que aqui no hay cliente que pueda negarse. Se comprueba a
+     * mano antes de abrir nada.
+     */
+    private fun exigirHttps(url: URL): URL {
+        if (!url.protocol.equals("https", ignoreCase = true)) {
+            throw java.io.IOException("Se rechaza una URL sin cifrar: ${url.protocol}://${url.host}")
+        }
+        return url
     }
 
     private fun descargar(ctx: Context, deseado: LogoInicioRemotoDto): File? {

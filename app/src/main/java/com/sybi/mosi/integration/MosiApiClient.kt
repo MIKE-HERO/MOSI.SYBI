@@ -21,6 +21,7 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import com.sybi.mosi.network.soloCifrado
 
 data class MosiAvailableUpdate(
     val id: String,
@@ -110,6 +111,7 @@ class MosiApiClient(private val context: Context) {
     }
 
     private val client = OkHttpClient.Builder()
+        .soloCifrado()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)

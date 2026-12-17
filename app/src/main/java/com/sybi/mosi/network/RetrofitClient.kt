@@ -115,6 +115,7 @@ object RetrofitClient {
         }
 
         OkHttpClient.Builder()
+            .soloCifrado()
             .dns(DnsConCache(dnsSistemaConTimeout))
             .connectionPool(
                 ConnectionPool(MAX_CONEXIONES_INACTIVAS, KEEPALIVE_MINUTOS, TimeUnit.MINUTES)
