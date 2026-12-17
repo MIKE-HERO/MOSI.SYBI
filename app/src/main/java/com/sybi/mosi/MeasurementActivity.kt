@@ -643,6 +643,61 @@ class MeasurementActivity : BaseActivity(), MeasurementController.Callbacks {
                 state.hasTemperature() || state.hasOxygen() || state.hasEcg() ||
                 completedMeasurements.isNotEmpty() || erroredMeasurements.isNotEmpty()
 
+    /**
+     * Las mediciones que esta cabina tiene encendidas, con su nombre para la
+     * bitacora. Azucar, acido urico y colesterol no entran: hoy abren un aviso
+     * de "no disponible", asi que contarlas haria parcial cualquier sesion.
+     */
+    private fun medicionesHabilitadas(): Map<String, String> {
+        val prefs = getSharedPreferences("DevicePrefs", Context.MODE_PRIVATE)
+        fun on(k: String) = prefs.getBoolean(k, true)
+        val mapa = linkedMapOf<String, String>()
+        if (on("device_altura_peso")) mapa["ALTURA_PESO"] = "altura y peso"
+        if (on("device_composicion")) mapa["COMPOSICION"] = "composición"
+        if (on("device_presion")) mapa["PRESION"] = "presión"
+        if (on("device_temperatura")) mapa["TEMPERATURA"] = "temperatura"
+        if (on("device_oxigeno")) mapa["OXIGENO"] = "oxígeno"
+        if (on("device_ecg")) mapa["ECG"] = "ECG"
+        return mapa
+    }
+
+    /** Lo que de verdad se llego a tomar, venga del set o del estado. */
+    private fun medicionHecha(clave: String): Boolean = when (clave) {
+        "ALTURA_PESO" -> completedMeasurements.contains(clave) || state.hasHeightWeight()
+        "COMPOSICION" -> completedMeasurements.contains(clave) || state.hasComposition()
+        "PRESION" -> completedMeasurements.contains(clave) || state.hasPressure()
+        "TEMPERATURA" -> completedMeasurements.contains(clave) || state.hasTemperature()
+        "OXIGENO" -> completedMeasurements.contains(clave) || state.hasOxygen()
+        "ECG" -> completedMeasurements.contains(clave) || state.hasEcg()
+        else -> completedMeasurements.contains(clave)
+    }
+
+    /**
+     * Anota en la bitacora del panel que la toma de signos se quedo a medias.
+     *
+     * Se llama al salir de la pantalla, por el camino que sea: confirmando el
+     * informe o cerrando sin mas. Lo que decide no es como se salio sino cuanto
+     * se tomo de lo que esta cabina tiene encendido.
+     *
+     * Salir sin tomar NADA no se reporta: eso no es una medicion a medias, es
+     * una pantalla que alguien abrio y cerro, y llenaria la bitacora de ruido.
+     */
+    private fun reportarMedicionParcialSiProcede() {
+        if (medicionParcialReportada) return
+        val habilitadas = medicionesHabilitadas()
+        if (habilitadas.isEmpty()) return
+        val faltan = habilitadas.filterKeys { !medicionHecha(it) }
+        val hechas = habilitadas.size - faltan.size
+        if (hechas == 0 || faltan.isEmpty()) return
+        medicionParcialReportada = true
+        val detalle = "Se tomaron $hechas de ${habilitadas.size}. Faltaron: " +
+                faltan.values.joinToString(", ") + "."
+        com.sybi.mosi.integration.MosiCicloVida.reportar(applicationContext, "medicion_parcial", detalle)
+    }
+
+    /** Para no contar dos veces la misma sesion de medicion. */
+    private var medicionParcialReportada = false
+
     private fun mostrarDialogoSalirConInforme() {
         val dialog = android.app.AlertDialog.Builder(this)
             .setTitle("Mediciones tomadas")
@@ -2113,6 +2168,10 @@ class MeasurementActivity : BaseActivity(), MeasurementController.Callbacks {
 
     override fun onDestroy() {
         super.onDestroy()
+        // isFinishing distingue salir de la pantalla de un giro o un cambio de
+        // configuracion, que tambien pasan por aqui y no son una medicion que
+        // se abandona.
+        if (isFinishing) reportarMedicionParcialSiProcede()
         isActivityResumed = false
         cancelCountdownTimer()
         stopAudio()

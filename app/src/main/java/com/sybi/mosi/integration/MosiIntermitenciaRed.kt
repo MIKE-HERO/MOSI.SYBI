@@ -119,12 +119,21 @@ class MosiIntermitenciaRedWorker(appContext: Context, params: WorkerParameters) 
         val requestId = inputData.getString(KEY_REQUEST_ID).orEmpty()
         if (inicioMs <= 0L || finMs <= 0L || requestId.isBlank()) return Result.failure()
 
+        // Cuanto hace que paso cada extremo, medido AHORA, al mandarlo. Son dos
+        // restas sobre el mismo reloj, asi que valen aunque ese reloj este en
+        // una hora o una zona equivocada; el servidor las ancla a la suya.
+        val ahora = System.currentTimeMillis()
+        val haceInicio = ((ahora - inicioMs) / 1000).coerceAtLeast(0L)
+        val haceFin = ((ahora - finMs) / 1000).coerceAtLeast(0L)
+
         return try {
             MosiApiClient(applicationContext).reportarIntermitenciaRed(
                 incidenteId = inputData.getString(KEY_INCIDENTE).orEmpty(),
                 inicioIso = MosiIntermitenciaRed.formatoIso(inicioMs),
                 finIso = MosiIntermitenciaRed.formatoIso(finMs),
                 duracionSegundos = inputData.getLong(KEY_DURACION, (finMs - inicioMs) / 1000),
+                haceSegundosInicio = haceInicio,
+                haceSegundosFin = haceFin,
                 requestId = requestId
             )
             Result.success()
