@@ -444,8 +444,11 @@ class MeasurementActivity : BaseActivity(), MeasurementController.Callbacks {
                 // ✅ Ya no hace falta startActivity aquí: ECGHelper.traerActivityAlFrente()
                 //    se encarga de traer MeasurementActivity al frente ANTES de este callback.
             },
-            onError = {
-                Toast.makeText(this, "Error en la medición de ECG", Toast.LENGTH_LONG).show()
+            onError = { error ->
+                // Se muestra el codigo junto al mensaje: es lo que la persona
+                // de soporte necesita para saber que fallo sin ver el log.
+                Toast.makeText(this, error.textoParaPantalla(), Toast.LENGTH_LONG).show()
+                Log.e(TAG, "⚡ ECG sin trazo [${error.codigo} ${error.clave}]: ${error.mensaje}")
                 ecgEsperandoResultado = false
                 ecgMeasurementStartTime = 0L
                 onMeasurementError()
@@ -1742,8 +1745,20 @@ class MeasurementActivity : BaseActivity(), MeasurementController.Callbacks {
         }
         editor.apply()
 
-        state.ecgResults?.let {
-            ecgManager.saveToPrefs(this, it, state.ecgImage)
+        val ecg = state.ecgResults
+        if (ecg != null) {
+            ecgManager.saveToPrefs(this, ecg, state.ecgImage)
+        } else {
+            // Sin trazo: se deja el codigo del fallo para que el envio en vivo
+            // mande el motivo en lugar de un resultado inventado.
+            ecgManager.claveDeError()?.let { clave ->
+                prefsObj.edit()
+                    .putString("ecg_res_code", clave)
+                    .remove("ecg_image_path")
+                    .remove("ecg_image")
+                    .apply()
+                Log.w(TAG, "⚡ Preferencias guardadas sin ECG, código: $clave")
+            }
         }
     }
 
@@ -1755,7 +1770,20 @@ class MeasurementActivity : BaseActivity(), MeasurementController.Callbacks {
             .format(java.util.Date())
 
         // Usar directamente la ruta del JPG en ECGDATA/RETURN/ sin crear copias duplicadas en filesDir/ecg/
-        val rutaEcgInterna: String = ecgManager.getLastJpgPath() ?: ""
+        //
+        // Doble condicion a proposito: getLastJpgPath() ya devuelve null si
+        // esta medicion no entrego trazo, y ademas se exige que haya
+        // resultados en memoria. Guardar una ruta sin resultado es lo que
+        // hacia que el informe mostrara el ECG de otra paciente.
+        val rutaEcgInterna: String =
+            if (state.ecgResults != null) ecgManager.getLastJpgPath() ?: "" else ""
+
+        // Si se intento el ECG y no salio, se guarda el codigo del fallo en
+        // lugar del resultado clinico. Si nadie lo intento, queda vacio.
+        val claveErrorEcg: String? = if (state.ecgResults == null) ecgManager.claveDeError() else null
+        if (claveErrorEcg != null) {
+            Log.w(TAG, "⚡ Guardando medición sin ECG con código de error: $claveErrorEcg")
+        }
 
         val pacienteActual = runBlocking {
             if (pacienteIdLocal != 0L) {
@@ -1803,7 +1831,7 @@ class MeasurementActivity : BaseActivity(), MeasurementController.Callbacks {
             qt_corregido = state.ecgResults?.qtc ?: "",
             onda_rv5 = state.ecgResults?.rv5 ?: "",
             onda_sv1 = state.ecgResults?.sv1 ?: "",
-            resultado_ecg = state.ecgResults?.resCode ?: "",
+            resultado_ecg = state.ecgResults?.resCode ?: claveErrorEcg ?: "",
             ruta_ecg = rutaEcgInterna,
             fecha_medicion = fecha
         )

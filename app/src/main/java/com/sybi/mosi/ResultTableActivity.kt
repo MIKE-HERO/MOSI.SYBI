@@ -22,6 +22,7 @@ import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.sybi.mosi.database.AppDatabase
 import com.sybi.mosi.database.Paciente
 import com.sybi.mosi.database.Resultado
+import com.sybi.mosi.measurement.EcgError
 import com.sybi.mosi.repository.MedicionesSender
 import kotlinx.coroutines.runBlocking
 import java.io.File
@@ -280,7 +281,7 @@ class ResultTableActivity : BaseActivity() {
             row.addView(createCell(resultado.qt_corregido, 60))
             row.addView(createCell(resultado.onda_rv5, 60))
             row.addView(createCell(resultado.onda_sv1, 60))
-            row.addView(createCell(resultado.resultado_ecg, 80))
+            row.addView(createCell(EcgError.textoCorto(resultado.resultado_ecg), 80))
             row.addView(createCell(resultado.fecha_medicion, 120))
 
             // ✅ Toggle al tocar la fila

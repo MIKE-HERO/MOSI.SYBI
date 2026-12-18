@@ -32,7 +32,7 @@ data class EcgResults(
 class EcgManager(
     private val activity: Activity,
     private val onResult: (EcgResults, Bitmap) -> Unit,
-    private val onError: () -> Unit
+    private val onError: (EcgError) -> Unit
 ) {
     companion object {
         private const val TAG = "EcgManager"
@@ -43,6 +43,24 @@ class EcgManager(
 
     private var helper: ECGHelper? = null
     private var savedInternalPath: String? = null
+
+    /**
+     * true solo cuando la medicion EN CURSO entrego un trazo. Sin esta
+     * bandera, getLastJpgPath() podia devolver la imagen de una medicion
+     * anterior y el informe mostraba el ECG de otra paciente.
+     */
+    private var resultadoEntregado = false
+
+    /**
+     * true desde que se intenta una medicion. Sin esto se marcaria con codigo
+     * de error a toda paciente que simplemente no se hizo el ECG, que no es
+     * un fallo sino una medicion que nadie pidio.
+     */
+    private var intentoIniciado = false
+
+    /** Motivo del ultimo fallo, o null si la ultima medicion salio bien. */
+    var ultimoError: EcgError? = null
+        private set
 
     // ═══ FIX: watchdog para garantizar que onError() SIEMPRE se dispare ═══
     private val watchdogHandler = Handler(Looper.getMainLooper())
@@ -57,6 +75,8 @@ class EcgManager(
             ) {
                 // ═══ FIX: cancelar watchdog al recibir resultado exitoso ═══
                 cancelWatchdog()
+                resultadoEntregado = true
+                ultimoError = null
                 // Usamos directamente la imagen existente en ECGDATA/RETURN/ sin crear copia local extra
 
                 val results = EcgResults(
@@ -66,10 +86,14 @@ class EcgManager(
                 activity.runOnUiThread { onResult(results, ecgImage) }
             }
 
-            override fun onMeasureError() {
+            override fun onMeasureError(error: EcgError, detalle: String) {
                 // ═══ FIX: cancelar watchdog al recibir error del helper ═══
                 cancelWatchdog()
-                activity.runOnUiThread { onError() }
+                resultadoEntregado = false
+                savedInternalPath = null
+                ultimoError = error
+                Log.e(TAG, "❌ ECG sin resultado [${error.codigo} ${error.clave}] $detalle")
+                activity.runOnUiThread { onError(error) }
             }
         })
     }
@@ -84,6 +108,7 @@ class EcgManager(
     }
 
     fun resumePendingMeasurement(patientId: String, startTime: Long) {
+        iniciarSesion()
         armarWatchdog(patientId, startTime)
         helper?.resumePolling(patientId, startTime)
     }
@@ -95,6 +120,7 @@ class EcgManager(
         patientBirthDate: String,
         derivaciones: Int = 6
     ): Boolean {
+        iniciarSesion()
         val age = HWFatHelper(activity).calcularEdadDesdeFecha(patientBirthDate)
         val parts = patientBirthDate.split("/")
         val year = parts.getOrNull(2)?.toIntOrNull() ?: 1990
@@ -115,8 +141,23 @@ class EcgManager(
         // ═══ FIX: armar watchdog si el helper arrancó correctamente ═══
         if (ok) {
             armarWatchdog(id, System.currentTimeMillis())
+        } else {
+            ultimoError = helper?.ultimoError ?: EcgError.APP_NO_DISPONIBLE
+            Log.e(TAG, "❌ No se pudo abrir la app de ECG [${ultimoError?.codigo}]")
         }
         return ok
+    }
+
+    /**
+     * Borra el rastro de la medicion anterior. Se llama al empezar cada una:
+     * mientras no llegue un resultado nuevo, getLastJpgPath() devuelve null
+     * en vez de la imagen de la paciente anterior.
+     */
+    private fun iniciarSesion() {
+        intentoIniciado = true
+        resultadoEntregado = false
+        savedInternalPath = null
+        ultimoError = null
     }
 
     fun saveToPrefs(context: Context, results: EcgResults, image: Bitmap?) {
@@ -138,13 +179,34 @@ class EcgManager(
         if (!path.isNullOrBlank()) {
             editor.putString("ecg_image_path", path)
             Log.d(TAG, "📷 Ruta ECG guardada en prefs: $path")
+        } else {
+            // Sin trazo propio no se deja la clave anterior: el informe la
+            // leeria y pintaria el ECG de otra medicion.
+            editor.remove("ecg_image_path")
+            Log.w(TAG, "⚠️ Medición sin trazo: se borra la ruta de ECG de las preferencias")
         }
         // Limpiar clave antigua de base64 si existía para liberar memoria en SharedPreferences
         editor.remove("ecg_image")
         editor.apply()
     }
 
-    fun getLastJpgPath(): String? = savedInternalPath ?: helper?.lastJpgPath
+    /**
+     * Ruta del trazo de ESTA medicion, o null si no llego a generarse.
+     * Nunca devuelve el de una medicion anterior.
+     */
+    fun getLastJpgPath(): String? {
+        if (!resultadoEntregado) return null
+        return savedInternalPath ?: helper?.lastJpgPath
+    }
+
+    /**
+     * Codigo que debe guardarse en el campo de resultado del ECG cuando la
+     * medicion no produjo trazo, o null si si lo produjo.
+     */
+    fun claveDeError(): String? {
+        if (!intentoIniciado || resultadoEntregado) return null
+        return (ultimoError ?: helper?.ultimoError)?.clave ?: EcgError.CLAVE_SIN_ECG
+    }
 
     // ═══ FIX: watchdog propio del EcgManager ═══
     private fun armarWatchdog(patientId: String, startTime: Long) {
@@ -155,7 +217,10 @@ class EcgManager(
         watchdogRunnable = Runnable {
             Log.w(TAG, "⏰ Watchdog ECG DISPARADO: sin resultado en ${WATCHDOG_TIMEOUT_MS}ms, forzando onError()")
             helper?.cancel()
-            activity.runOnUiThread { onError() }
+            resultadoEntregado = false
+            savedInternalPath = null
+            ultimoError = EcgError.TIEMPO_AGOTADO
+            activity.runOnUiThread { onError(EcgError.TIEMPO_AGOTADO) }
         }
         watchdogHandler.postDelayed(watchdogRunnable!!, restante)
     }

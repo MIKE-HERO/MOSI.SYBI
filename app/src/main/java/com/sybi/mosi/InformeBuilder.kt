@@ -24,6 +24,7 @@ import coil.decode.SvgDecoder
 import coil.request.ImageRequest
 import com.sybi.mosi.database.Paciente
 import com.sybi.mosi.database.Resultado
+import com.sybi.mosi.measurement.EcgError
 import com.sybi.mosi.measurement.LineChartView
 import com.sybi.mosi.measurement.RangeBarView
 import com.sybi.mosi.measurement.RangosSalud
@@ -760,10 +761,13 @@ class InformeBuilder(
         container.addView(bandaTitulo("Electrocardiograma de 6 derivaciones"))
         val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
 
-        if (actual.resultado_ecg.isNotBlank() && actual.resultado_ecg != "0") {
+        // Si el campo trae un codigo de error en lugar de un resultado, se
+        // dice que no hay ECG: antes se imprimia la clave cruda.
+        val textoEcg = EcgError.textoLegible(actual.resultado_ecg)
+        if (textoEcg != null && actual.resultado_ecg != "0") {
             col.addView(
                 TextView(ctx).apply {
-                    text = actual.resultado_ecg
+                    text = textoEcg
                     textSize = 13f
                     setTypeface(null, Typeface.BOLD)
                     setTextColor(Color.parseColor("#111827"))

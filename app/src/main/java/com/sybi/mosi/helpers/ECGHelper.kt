@@ -9,6 +9,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.sybi.mosi.measurement.EcgError
 import java.io.File
 import java.lang.ref.WeakReference
 import java.text.SimpleDateFormat
@@ -33,7 +34,17 @@ class ECGHelper(private val callback: ECGCallback) {
     //    cuando se detecten los archivos de resultado en ECGDATA/RETURN/.
     private var activityRef: WeakReference<Activity>? = null
 
+    /**
+     * Ruta del JPG de la medicion EN CURSO. Se pone a null al empezar cada
+     * medicion y cuando una falla: si se conservara, una medicion fallida
+     * devolveria el trazo de la anterior y el informe mostraria el ECG de
+     * otra paciente.
+     */
     var lastJpgPath: String? = null
+        private set
+
+    /** Ultimo motivo de fallo, para que EcgManager lo pueda consultar. */
+    var ultimoError: EcgError? = null
         private set
 
     private val handler = Handler(Looper.getMainLooper()) { msg ->
@@ -59,12 +70,17 @@ class ECGHelper(private val callback: ECGCallback) {
                         qrsDuration, qtd, qtc, rv5, sv1, resCode, ecgImage
                     )
                 } else {
-                    callback.onMeasureError()
+                    callback.onMeasureError(
+                        EcgError.DATOS_INCOMPLETOS,
+                        "HeartRate=$heartRate, imagen=${if (ecgImage == null) "nula" else "ok"}"
+                    )
                 }
                 true
             }
             2 -> {
-                callback.onMeasureError()
+                val clave = msg.data?.getString("ErrorClave")
+                val error = EcgError.porClave(clave) ?: EcgError.SIN_ARCHIVO
+                callback.onMeasureError(error, msg.data?.getString("ErrorDetalle") ?: "")
                 true
             }
             else -> false
@@ -99,6 +115,7 @@ class ECGHelper(private val callback: ECGCallback) {
         val launchIntent = activity.packageManager.getLaunchIntentForPackage("com.ecgmac.ecgtab")
         if (launchIntent == null) {
             Log.e(TAG, "App de ECG no encontrada")
+            ultimoError = EcgError.APP_NO_DISPONIBLE
             return false
         }
 
@@ -124,6 +141,10 @@ class ECGHelper(private val callback: ECGCallback) {
 
         // ✅ Resetear archivo previo para permitir repeticiones rápidas
         currentFileName = null
+        // La medicion que empieza todavia no tiene trazo propio: sin esto,
+        // un fallo devolveria el JPG de la medicion anterior.
+        lastJpgPath = null
+        ultimoError = null
         isRead = true
         isMeasure = true
         Log.d(TAG, "App de ECG iniciada para paciente=$id, startTime=$measurementStartTime")
@@ -148,6 +169,14 @@ class ECGHelper(private val callback: ECGCallback) {
      * ✅ Cancela la búsqueda de archivos y limpia tareas pendientes.
      */
     fun cancel() {
+        // Solo se borra el trazo si habia una medicion a medias. cancel()
+        // tambien se llama en onDestroy y al cambiar de pestana, cuando el
+        // trazo ya es de una medicion terminada y hay que conservarlo para
+        // guardarlo en la base.
+        if (isMeasure) {
+            lastJpgPath = null
+            if (ultimoError == null) ultimoError = EcgError.TIEMPO_AGOTADO
+        }
         isRead = false
         isMeasure = false
         handler.removeCallbacksAndMessages(null)
@@ -161,6 +190,8 @@ class ECGHelper(private val callback: ECGCallback) {
         currentPatientId = patientId
         measurementStartTime = startTime
         currentFileName = null
+        lastJpgPath = null
+        ultimoError = null
         isRead = false
         isMeasure = true
         Log.d(TAG, "Reenganchando búsqueda de ECG para paciente=$patientId, startTime=$startTime")
@@ -182,9 +213,15 @@ class ECGHelper(private val callback: ECGCallback) {
     private fun readFileData(attempt: Int = 0) {
         Thread {
             try {
-                val dir = getECGDirectory() ?: run { handleError(); return@Thread }
+                val dir = getECGDirectory() ?: run {
+                    handleError(EcgError.SIN_ALMACENAMIENTO, "No hay almacenamiento externo montado")
+                    return@Thread
+                }
                 val returnDir = File(dir, "RETURN")
-                if (!returnDir.exists()) { handleError(); return@Thread }
+                if (!returnDir.exists()) {
+                    handleError(EcgError.SIN_ARCHIVO, "No existe ${returnDir.absolutePath}")
+                    return@Thread
+                }
 
                 val patientId = currentPatientId
                 val xmlFiles = returnDir.listFiles { file ->
@@ -194,7 +231,7 @@ class ECGHelper(private val callback: ECGCallback) {
                 }
 
                 if (xmlFiles.isNullOrEmpty()) {
-                    retryOrFail(attempt, "No hay XMLs para paciente=$patientId")
+                    retryOrFail(attempt, EcgError.SIN_ARCHIVO, "No hay XMLs para paciente=$patientId")
                     return@Thread
                 }
 
@@ -206,7 +243,7 @@ class ECGHelper(private val callback: ECGCallback) {
 
                 if (newFiles.isEmpty()) {
                     Log.d(TAG, "⏳ Sin archivos nuevos (intento $attempt, startTime=$measurementStartTime)")
-                    retryOrFail(attempt, "Sin archivos nuevos")
+                    retryOrFail(attempt, EcgError.SIN_ARCHIVO, "Sin archivos nuevos desde startTime=$measurementStartTime")
                     return@Thread
                 }
 
@@ -214,7 +251,7 @@ class ECGHelper(private val callback: ECGCallback) {
                 val latestXml = newFiles.maxByOrNull {
                     extractTimestampFromName(it.nameWithoutExtension)!!
                 } ?: run {
-                    handleError()
+                    handleError(EcgError.SIN_ARCHIVO, "No se pudo elegir el XML mas reciente")
                     return@Thread
                 }
                 // 🛡️ VALIDACIÓN EXTRA: Asegurar que el archivo físico se haya modificado
@@ -222,7 +259,7 @@ class ECGHelper(private val callback: ECGCallback) {
                 // "fantasma" de consultas anteriores si el reloj se desfasa.
                 if (latestXml.lastModified() < measurementStartTime - 2000) {
                     Log.w(TAG, "⚠️ Archivo ignorado porque es muy viejo (${latestXml.lastModified()} < $measurementStartTime)")
-                    retryOrFail(attempt, "Archivo físico es viejo")
+                    retryOrFail(attempt, EcgError.SIN_ARCHIVO, "Archivo físico anterior al inicio de la medición")
                     return@Thread
                 }
 
@@ -231,7 +268,7 @@ class ECGHelper(private val callback: ECGCallback) {
 
                 if (currentFileName == actualFileName) {
                     Log.d(TAG, "Archivo ya procesado, esperando nuevo...")
-                    retryOrFail(attempt, "Archivo ya procesado")
+                    retryOrFail(attempt, EcgError.SIN_ARCHIVO, "Archivo ya procesado: $actualFileName")
                     return@Thread
                 }
 
@@ -241,26 +278,26 @@ class ECGHelper(private val callback: ECGCallback) {
 
                 if (!xmlFile.exists()) {
                     Log.d(TAG, "⏳ XML aún no existe: $actualFileName, reintentando...")
-                    retryOrFail(attempt, "XML aún no escrito")
+                    retryOrFail(attempt, EcgError.SIN_ARCHIVO, "XML aún no escrito: $actualFileName")
                     return@Thread
                 }
 
                 if (!jpgFile.exists()) {
                     Log.d(TAG, "⏳ XML encontrado pero JPG aún no existe: $actualFileName, reintentando...")
-                    retryOrFail(attempt, "JPG aún no escrito")
+                    retryOrFail(attempt, EcgError.SIN_IMAGEN, "JPG aún no escrito: $actualFileName")
                     return@Thread
                 }
 
                 val xmlContent = readFile(xmlFile) ?: run {
                     Log.e(TAG, "XML vacío o no legible")
-                    retryOrFail(attempt, "XML no legible")
+                    retryOrFail(attempt, EcgError.XML_ILEGIBLE, "XML vacío o ilegible: $actualFileName")
                     return@Thread
                 }
 
                 val ecgImage = BitmapFactory.decodeFile(jpgFile.absolutePath)
                 if (ecgImage == null) {
                     Log.e(TAG, "No se pudo decodificar el JPG: $actualFileName, reintentando...")
-                    retryOrFail(attempt, "JPG no decodificable")
+                    retryOrFail(attempt, EcgError.SIN_IMAGEN, "JPG no decodificable: $actualFileName")
                     return@Thread
                 }
 
@@ -293,15 +330,15 @@ class ECGHelper(private val callback: ECGCallback) {
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "Error leyendo datos de ECG", e)
-                handleError()
+                handleError(EcgError.FALLO_LECTURA, e.message ?: e.javaClass.simpleName)
             }
         }.start()
     }
 
-    private fun retryOrFail(attempt: Int, reason: String) {
+    private fun retryOrFail(attempt: Int, error: EcgError, reason: String) {
         if (attempt >= MAX_RETRIES) {
-            Log.e(TAG, "❌ Se agotaron los reintentos ($MAX_RETRIES): $reason")
-            handleError()
+            Log.e(TAG, "❌ Se agotaron los reintentos ($MAX_RETRIES) [${error.codigo}]: $reason")
+            handleError(error, reason)
             return
         }
         handler.postDelayed({ readFileData(attempt + 1) }, RETRY_DELAY_MS)
@@ -344,14 +381,32 @@ class ECGHelper(private val callback: ECGCallback) {
             putString("ResCode", resCode)
             putParcelable("ECGImg", ecgImage)
         }
+        ultimoError = null
         handler.sendMessage(msg)
         isMeasure = false
         currentPatientId = null
         measurementStartTime = 0
     }
 
-    private fun handleError() {
-        if (isMeasure) handler.sendMessage(handler.obtainMessage(2))
+    /**
+     * Cierra la medicion en curso con un codigo de error.
+     *
+     * Deja [lastJpgPath] en null a proposito: una medicion fallida no tiene
+     * trazo, y devolver el de la anterior es lo que hacia que el informe
+     * mostrara el ECG de otra paciente.
+     */
+    private fun handleError(error: EcgError, detalle: String = "") {
+        Log.e(TAG, "❌ ECG fallido [${error.codigo} ${error.clave}] $detalle")
+        ultimoError = error
+        lastJpgPath = null
+        if (isMeasure) {
+            val msg = handler.obtainMessage(2)
+            msg.data = Bundle().apply {
+                putString("ErrorClave", error.clave)
+                putString("ErrorDetalle", detalle)
+            }
+            handler.sendMessage(msg)
+        }
         isMeasure = false
         currentPatientId = null
         measurementStartTime = 0
