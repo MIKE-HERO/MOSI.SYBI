@@ -449,6 +449,7 @@ class MeasurementActivity : BaseActivity(), MeasurementController.Callbacks {
                 // de soporte necesita para saber que fallo sin ver el log.
                 Toast.makeText(this, error.textoParaPantalla(), Toast.LENGTH_LONG).show()
                 Log.e(TAG, "⚡ ECG sin trazo [${error.codigo} ${error.clave}]: ${error.mensaje}")
+                reportarFalloEcg(error)
                 ecgEsperandoResultado = false
                 ecgMeasurementStartTime = 0L
                 onMeasurementError()
@@ -700,6 +701,25 @@ class MeasurementActivity : BaseActivity(), MeasurementController.Callbacks {
 
     /** Para no contar dos veces la misma sesion de medicion. */
     private var medicionParcialReportada = false
+
+    /** Para no mandar dos eventos por el mismo intento de ECG. */
+    private var ecgFalloReportado = false
+
+    /**
+     * Manda el fallo del ECG a la bitacora del panel.
+     *
+     * Solo viaja el codigo y su mensaje: ni el nombre ni el identificador de
+     * la paciente, que no hacen falta para saber que cabina falla y por que.
+     * Una sola vez por intento: el watchdog y el helper pueden avisar los dos
+     * del mismo fallo.
+     */
+    private fun reportarFalloEcg(error: EcgError) {
+        if (ecgFalloReportado) return
+        ecgFalloReportado = true
+        val detalle = "${error.codigo} ${error.clave}: ${error.mensaje}"
+        Log.w(TAG, "📤 Reportando fallo de ECG al panel: $detalle")
+        com.sybi.mosi.integration.MosiCicloVida.reportar(applicationContext, "ecg_error", detalle)
+    }
 
     private fun mostrarDialogoSalirConInforme() {
         val dialog = android.app.AlertDialog.Builder(this)
@@ -966,6 +986,7 @@ class MeasurementActivity : BaseActivity(), MeasurementController.Callbacks {
         cerrarAppEcgExterna()
         try { Thread.sleep(1000) } catch (_: InterruptedException) {} // ⏳ 1 segundo
 
+        ecgFalloReportado = false
         val startTime = System.currentTimeMillis()
         val ok = ecgManager.startMeasurement(
             pacienteNombre, pacienteId.toString(), pacienteGenero, pacienteFechaNacimiento, derivaciones
@@ -977,6 +998,9 @@ class MeasurementActivity : BaseActivity(), MeasurementController.Callbacks {
             arrancarEcgWatchdog()
         } else {
             Toast.makeText(this, "No se pudo encontrar la app de ECG", Toast.LENGTH_LONG).show()
+            // Este camino no pasa por el callback de EcgManager, asi que el
+            // ECG-01 se reporta aqui o no se reporta nunca.
+            reportarFalloEcg(EcgError.APP_NO_DISPONIBLE)
             onMeasurementError()
         }
     }

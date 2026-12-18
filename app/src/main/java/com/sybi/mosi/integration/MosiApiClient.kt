@@ -354,6 +354,7 @@ class MosiApiClient(private val context: Context) {
         val permitidos = setOf(
             "app_arranque", "app_primer_plano", "app_segundo_plano", "app_cierre", "app_caida",
             "medicion_parcial",
+            "ecg_error",
         )
         require(evento in permitidos) { "Evento de app no válido" }
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
