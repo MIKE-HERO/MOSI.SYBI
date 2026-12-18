@@ -1,6 +1,7 @@
 package com.sybi.mosi.helpers
 
 import android.graphics.Bitmap
+import com.sybi.mosi.measurement.EcgError
 
 interface ECGCallback {
     fun onMeasureResult(
@@ -18,5 +19,9 @@ interface ECGCallback {
         ecgImage: Bitmap
     )
 
-    fun onMeasureError()
+    /**
+     * Se llama cuando la medicion no produjo un trazo utilizable.
+     * [error] dice por que fallo; [detalle] es el texto tecnico para el log.
+     */
+    fun onMeasureError(error: EcgError, detalle: String = "")
 }

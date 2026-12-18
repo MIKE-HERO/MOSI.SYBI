@@ -9,6 +9,7 @@ import com.sybi.mosi.database.AppDatabase
 import com.sybi.mosi.database.Resultado
 import com.sybi.mosi.network.MedicionesRequest
 import java.io.ByteArrayOutputStream
+import com.sybi.mosi.measurement.EcgError
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -50,10 +51,15 @@ class MedicionesSender(private val context: Context) {
         val cabina = devicePrefs.getString("cabina_number", "1")?.toIntOrNull() ?: 1
 
         val ecgImagePath = prefs.getString("ecg_image_path", null)
-        val ecgFromPrefs = if (!ecgImagePath.isNullOrEmpty() && File(ecgImagePath).exists()) {
-            archivoABase64SinComprimir(ecgImagePath)
-        } else {
-            prefs.getString("ecg_image", null)
+        val claveEcg = prefs.getString("ecg_res_code", null)
+        val ecgFromPrefs = when {
+            // Si el resultado es un codigo de error no hay trazo que mandar:
+            // cualquier imagen que quedara en preferencias seria de otra
+            // medicion.
+            EcgError.esCodigoDeError(claveEcg) -> null
+            !ecgImagePath.isNullOrEmpty() && File(ecgImagePath).exists() ->
+                archivoABase64SinComprimir(ecgImagePath)
+            else -> prefs.getString("ecg_image", null)
         }
         Log.d(TAG, "📷 ECG desde prefs: ${ecgFromPrefs?.length ?: 0} chars (~${(ecgFromPrefs?.length ?: 0) / 1024} KB)")
 
@@ -140,7 +146,8 @@ class MedicionesSender(private val context: Context) {
             qtc = prefs.getString("ecg_qtc", "0") ?: "0",
             rv5 = prefs.getString("ecg_rv5", "0") ?: "0",
             sv1 = prefs.getString("ecg_sv1", "0") ?: "0",
-            resCode = prefs.getString("ecg_res_code", "Sinus rhythm") ?: "Sinus rhythm",
+            resCode = prefs.getString("ecg_res_code", EcgError.CLAVE_SIN_ECG)
+                ?: EcgError.CLAVE_SIN_ECG,
             ecgImg = ecgFromPrefs,
             foto = fotoComprimida,
             lipidsChol = "0",
@@ -173,7 +180,11 @@ class MedicionesSender(private val context: Context) {
         val targetUserId = if (overrideIdUsuarioWeb > 0) overrideIdUsuarioWeb else r.id_usuario_web
 
         // ✅ Leer el JPG original tal cual y pasarlo a Base64 sin recomprimir
-        val ecgBase64 = if (r.ruta_ecg.isNotEmpty() && File(r.ruta_ecg).exists()) {
+        val ecgBase64 = if (
+            !EcgError.esCodigoDeError(r.resultado_ecg) &&
+            r.ruta_ecg.isNotEmpty() &&
+            File(r.ruta_ecg).exists()
+        ) {
             archivoABase64SinComprimir(r.ruta_ecg)
         } else null
 
@@ -260,7 +271,11 @@ class MedicionesSender(private val context: Context) {
             qtc = r.qt_corregido,
             rv5 = r.onda_rv5,
             sv1 = r.onda_sv1,
-            resCode = r.resultado_ecg.ifEmpty { "Sinus rhythm" },
+            // Antes esto mandaba "Sinus rhythm" cuando el campo venia vacio:
+            // una medicion sin ECG se reportaba como ritmo sinusal normal,
+            // que es un diagnostico inventado. Ahora viaja el codigo del
+            // fallo, o el generico si el motivo ya no se conoce.
+            resCode = r.resultado_ecg.ifEmpty { EcgError.CLAVE_SIN_ECG },
             ecgImg = ecgBase64,
             foto = fotoComprimida,
             lipidsChol = "0",

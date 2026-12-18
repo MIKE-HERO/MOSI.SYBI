@@ -15,6 +15,7 @@ import com.sybi.mosi.SerialBaudConfig
 import com.sybi.mosi.TestElementsActivity
 import com.sybi.mosi.database.Paciente
 import com.sybi.mosi.database.Resultado
+import com.sybi.mosi.measurement.EcgError
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -251,8 +252,15 @@ object ThermalPrinterHelper {
                 if (r.eje_p.isNotBlank()) writeLine("Eje P/QRS/T: ${r.eje_p}/${r.eje_qrs}/${r.eje_t}")
                 if (r.intervalo_pr.isNotBlank()) writeLine("Int. PR / QRS: ${r.intervalo_pr}/${r.duracion_qrs} ms")
                 if (r.intervalo_qt.isNotBlank()) writeLine("Int. QT / QTc: ${r.intervalo_qt}/${r.qt_corregido} ms")
-                if (r.resultado_ecg.isNotBlank()) {
-                    writeLine("Ritmo: ${r.resultado_ecg}")
+                val textoRitmo = EcgError.textoLegible(r.resultado_ecg)
+                if (textoRitmo != null) {
+                    // Un codigo de error se imprime como "ECG no disponible",
+                    // nunca como si fuera un ritmo.
+                    if (EcgError.esCodigoDeError(r.resultado_ecg)) {
+                        writeLine(textoRitmo)
+                    } else {
+                        writeLine("Ritmo: $textoRitmo")
+                    }
                 }
             }
 
