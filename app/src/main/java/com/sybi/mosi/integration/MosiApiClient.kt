@@ -76,6 +76,14 @@ data class MosiTarea(
         const val VIDEOLOOP_RESCATE = "videoloop_rescate"
         const val CORREO_ESTADO = "correo_estado"
         const val CORREO_CONFIGURAR = "correo_configurar"
+
+        /**
+         * El panel le lanzo una actualizacion a ESTA cabina y quiere que la
+         * busque ya, sin esperar al siguiente arranque ni a la ronda del
+         * programador. El APK no viaja por aqui: sigue llegando por el canal
+         * de actualizaciones de siempre.
+         */
+        const val ACTUALIZAR_APP = "actualizar_app"
     }
 }
 

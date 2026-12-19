@@ -202,6 +202,8 @@ object MosiOrdenesPoller {
                     api.reportarTarea(tarea.tipo, tarea.nonce, estadoDelCorreo(context), null)
                 }
 
+                MosiTarea.ACTUALIZAR_APP -> atenderActualizacion(context, api, tarea)
+
                 else -> {
                     Log.w(TAG, "Tarea de tipo desconocido: ${tarea.tipo}")
                     api.reportarTarea(tarea.tipo, tarea.nonce, null, "Esta cabina no sabe hacer eso todavia")
@@ -210,6 +212,59 @@ object MosiOrdenesPoller {
         } catch (e: Exception) {
             Log.w(TAG, "La tarea ${tarea.tipo} fallo: ${e.message}")
             runCatching { api.reportarTarea(tarea.tipo, tarea.nonce, null, "La cabina no pudo: ${e.message}") }
+        }
+    }
+
+    /**
+     * El panel lanzo una actualizacion a esta cabina.
+     *
+     * Contesta enseguida y descarga aparte. Es deliberado: el encargo espera
+     * respuesta en dos minutos y una descarga de APK en el enlace de una clinica
+     * puede tardar mas que eso, asi que bloquear aqui haria que el panel diera
+     * por muerta una actualizacion que va perfectamente.
+     *
+     * Si el quiosco esta ocupado NO se fuerza nada. La asignacion vive en el
+     * servidor y no caduca, asi que la recoge la siguiente ronda del
+     * programador, ya con el paciente fuera. Lo que se devuelve entonces es el
+     * motivo, para que quien pulso el boton lea "esta en una medicion" en vez de
+     * quedarse sin saber por que no pasa nada.
+     */
+    private suspend fun atenderActualizacion(context: Context, api: MosiApiClient, tarea: MosiTarea) {
+        val version = tarea.datos.optString("version_name").trim()
+        val ocupado = com.sybi.mosi.updater.EstadoQuiosco.motivoParaEsperar(context)
+        if (ocupado != null) {
+            Log.i(TAG, "Actualizacion lanzada aplazada: $ocupado")
+            api.reportarTarea(
+                tarea.tipo, tarea.nonce,
+                org.json.JSONObject()
+                    .put("aceptada", false)
+                    .put("aplazada", true)
+                    .put("motivo", ocupado)
+                    .put("version_name", version.ifBlank { org.json.JSONObject.NULL }),
+                null
+            )
+            return
+        }
+
+        api.reportarTarea(
+            tarea.tipo, tarea.nonce,
+            org.json.JSONObject()
+                .put("aceptada", true)
+                .put("aplazada", false)
+                .put("version_name", version.ifBlank { org.json.JSONObject.NULL }),
+            null
+        )
+        Log.i(TAG, "Actualizacion lanzada aceptada${if (version.isBlank()) "" else " ($version)"}: descargando")
+
+        // Fuera del encargo: esto puede tardar minutos y ya se contesto. El
+        // resultado no vuelve por el nonce sino por el carril de eventos de
+        // actualizacion, que es donde el panel lo espera.
+        alcance.launch {
+            try {
+                com.sybi.mosi.updater.UpdateManager(context).checkAndAutoUpdateOnStartup()
+            } catch (e: Exception) {
+                Log.w(TAG, "La actualizacion lanzada fallo: ${e.message}")
+            }
         }
     }
 
