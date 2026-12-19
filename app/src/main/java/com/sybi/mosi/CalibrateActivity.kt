@@ -376,9 +376,16 @@ class CalibrateActivity : BaseActivity() {
                     mostrarToast("⚠️ Cero enviado (sin ACK de confirmación)")
                     Log.w(TAG, "⚠️ Cero sin ACK confirmado")
                 }
+                // ✅ Reactivar la lectura en vivo automáticamente si seguimos en la pestaña de peso
+                handler.postDelayed({
+                    if (!modoAltura) {
+                        Log.d(TAG, "🔄 Reactivando lectura en vivo tras ajuste a cero")
+                        enviarOpenPeso()
+                    }
+                }, 400L)
             }
             enviarComandoCalibracion("cero", 0.0)
-        }, 100L)
+        }, 150L)
     }
 
     private fun onCalibrarPesoClicked() {
@@ -400,9 +407,16 @@ class CalibrateActivity : BaseActivity() {
                     mostrarToast("⚠️ Calibración enviada (sin ACK de confirmación)")
                     Log.w(TAG, "⚠️ Calibración de peso sin ACK confirmado")
                 }
+                // ✅ Reactivar la lectura en vivo automáticamente si seguimos en la pestaña de peso
+                handler.postDelayed({
+                    if (!modoAltura) {
+                        Log.d(TAG, "🔄 Reactivando lectura en vivo tras calibración de peso")
+                        enviarOpenPeso()
+                    }
+                }, 400L)
             }
             enviarComandoCalibracion("peso", validado)
-        }, 100L)
+        }, 150L)
     }
 
     private fun enviarComandoCalibracion(tipo: String, valor: Double) {

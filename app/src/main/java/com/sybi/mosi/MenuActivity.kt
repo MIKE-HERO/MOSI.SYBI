@@ -251,7 +251,16 @@ class MenuActivity : BaseActivity() {
         AlertDialog.Builder(this)
             .setTitle(R.string.dialog_reboot_title)
             .setMessage(R.string.dialog_reboot_msg)
-            .setPositiveButton(R.string.btn_yes) { _, _ -> ejecutarReiniciodeEquipo() }
+            .setPositiveButton(R.string.btn_yes) { _, _ ->
+                val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+                DailyReportManager.recordIncident(
+                    this,
+                    timeStr,
+                    "Reinicio de Máquina",
+                    "Se solicitó reinicio del dispositivo desde el menú a las $timeStr"
+                )
+                ejecutarReiniciodeEquipo()
+            }
             .setNegativeButton(R.string.btn_no, null)
             .show()
     }

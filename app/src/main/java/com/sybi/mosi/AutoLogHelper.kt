@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicLong
  * Helper para gestionar el envío automático de logs por correo electrónico a soporte.
  *
  * Soporta dos disparadores principales:
- * 1. Log de arranque: Se envía automáticamente a los 5 minutos del inicio de la aplicación.
+ * 1. Log de arranque: Se envía automáticamente a los 3 minutos del inicio de la aplicación.
  * 2. Log de fin de consulta: Se envía al terminar el flujo de atención del paciente.
  */
 object AutoLogHelper {
@@ -40,8 +40,8 @@ object AutoLogHelper {
     // Cooldown para evitar enviar múltiples logs seguidos (15 segundos)
     private const val LOG_COOLDOWN_MS = 15_000L
 
-    // Tiempo de espera para el log de arranque (5 minutos = 300,000 ms)
-    private const val STARTUP_LOG_DELAY_MS = 5 * 60 * 1000L
+    // Tiempo de espera para el log de arranque (3 minutos = 180,000 ms)
+    private const val STARTUP_LOG_DELAY_MS = 3 * 60 * 1000L
 
     @Volatile
     private var testVelocidadArranque: SpeedTestHelper.ResultadoSpeedTest? = null
@@ -60,7 +60,7 @@ object AutoLogHelper {
     }
 
     /**
-     * Programar el envío de log automático de arranque a los 5 minutos del inicio de la app.
+     * Programar el envío de log automático de arranque a los 3 minutos del inicio de la app.
      * Inicia inmediatamente el test de velocidad de internet en segundo plano.
      * Es seguro llamarlo en MosiApp u onCreate de MainActivity (solo se programa una vez por proceso).
      */
@@ -74,7 +74,7 @@ object AutoLogHelper {
 
         val runnable = Runnable {
             executor.execute {
-                enviarLogSiCorresponde(appContext, "Arranque de la aplicación (5 min)")
+                enviarLogSiCorresponde(appContext, "Arranque de la aplicación (3 min)")
             }
         }
         startupLogRunnable = runnable

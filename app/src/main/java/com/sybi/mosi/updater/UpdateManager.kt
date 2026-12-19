@@ -323,9 +323,8 @@ class UpdateManager(private val context: Context) {
     }
 
     /**
-     * Revisa en el arranque si el canal MOSI asignó una nueva versión. Si la hay,
-     * la descarga e instala de forma silenciosa e ininterrumpida (únicamente si el quiosco
-     * está en la pantalla principal).
+     * Revisa en el arranque si el canal MOSI asignó una nueva versión. Si la encuentra,
+     * inicia el flujo de actualización e instalación. Si no la encuentra, la app inicia normal.
      */
     suspend fun checkAndAutoUpdateOnStartup(onStatusUpdate: ((String) -> Unit)? = null): Boolean = withContext(Dispatchers.IO) {
         try {
@@ -342,7 +341,7 @@ class UpdateManager(private val context: Context) {
             }
             val currentVersionName = pInfo?.versionName ?: "1.0.0"
 
-            Log.d(TAG, "Revisando canal MOSI. Versión instalada: v$currentVersionName")
+            Log.d(TAG, "Revisando canal MOSI al arranque. Versión instalada: v$currentVersionName")
 
             val releases = fetchReleases()
             if (releases.isEmpty()) {
@@ -360,62 +359,20 @@ class UpdateManager(private val context: Context) {
             val latestTag = latestRelease.tagName
 
             if (esMasNueva(latestRelease, currentVersionName)) {
-                // `obligatoria` del canal. Hasta ahora se parseaba y nunca se leia, asi que
-                // TODA actualizacion se instalaba sola y la casilla del panel no hacia nada.
-                // Una actualizacion no obligatoria queda disponible para que un tecnico la
-                // aplique a mano desde DeviceInfoActivity, pero no se impone al quiosco.
-                //
-                // El servidor ya registra un evento `consulta` en cada llamada con la version
-                // ofrecida y la instalada, asi que esta decision es visible en la bitacora sin
-                // necesidad de reportar un evento nuevo.
-                if (!latestRelease.mandatory) {
-                    Log.i(TAG, "Version MOSI $latestTag disponible pero NO obligatoria: se pregunta al operador.")
-                    onStatusUpdate?.invoke("Actualización $latestTag disponible (no obligatoria).")
-                    // El aviso tapa la pantalla, asi que tampoco se planta encima de un paciente:
-                    // si el quiosco esta ocupado se calla y vuelve a preguntar en la ventana de
-                    // las 14:00 o las 16:00.
-                    val ocupado = EstadoQuiosco.motivoParaEsperar(context)
-                    if (ocupado != null) {
-                        Log.i(TAG, "Aviso de $latestTag aplazado: $ocupado")
-                        return@withContext false
-                    }
-                    // Aviso de tres opciones. UpdateScheduler se calla solo si el operador ya
-                    // pospuso o programo ESTA version, para no insistir en cada arranque.
-                    UpdateScheduler.avisarSiProcede(context, latestRelease)
-                    return@withContext false
-                }
+                Log.i(TAG, "Nueva versión MOSI disponible al arranque: $latestTag (instalada: v$currentVersionName). Iniciando actualización...")
+                onStatusUpdate?.invoke("Actualización encontrada ($latestTag). Iniciando descarga e instalación...")
 
-                Log.i(TAG, "Nueva versión MOSI obligatoria: $latestTag (instalada: v$currentVersionName).")
-                onStatusUpdate?.invoke("Actualización encontrada ($latestTag). Descargando...")
-
-                val apkFile = downloadApk(latestRelease.downloadUrl, latestRelease.sha256) { percent, _, _ ->
-                    if (percent >= 0) {
-                        onStatusUpdate?.invoke("Descargando actualización $latestTag: $percent%")
-                    }
-                }
-
-                if (apkFile != null && apkFile.exists()) {
-                    // Entre que empieza la descarga y termina pueden pasar varios minutos en un
-                    // enlace de cabina. Para cuando el APK esta listo el paciente ya puede estar
-                    // en la toma de signos, que es exactamente el fallo reportado: la pantalla de
-                    // actualizacion encima de una medicion a medias. Si el quiosco esta ocupado,
-                    // el APK ya descargado y verificado queda en espera y lo instala la pantalla
-                    // inicial en cuanto el paciente termina.
-                    val ocupado = EstadoQuiosco.motivoParaEsperar(context)
-                    if (ocupado != null) {
-                        Log.i(TAG, "No se instala $latestTag ahora mismo: $ocupado")
-                        onStatusUpdate?.invoke("Actualización $latestTag lista; se aplicará al terminar.")
-                        UpdateScheduler.dejarInstalacionPendiente(context, apkFile, latestTag)
-                        return@withContext false
-                    }
-                    Log.i(TAG, "✅ APK descargado correctamente. Aplicando instalación silenciosa...")
-                    onStatusUpdate?.invoke("Instalando versión $latestTag...")
-                    return@withContext installApkAuto(apkFile, forceReinstall = false)
-                } else {
-                    Log.e(TAG, "❌ No se pudo descargar el APK de la actualización.")
-                }
+                UpdateActivity.start(
+                    context = context,
+                    downloadUrl = latestRelease.downloadUrl,
+                    versionTag = latestRelease.tagName,
+                    sha256 = latestRelease.sha256,
+                    updateId = latestRelease.updateId,
+                    requestId = latestRelease.requestId
+                )
+                return@withContext true
             } else {
-                Log.d(TAG, "✅ La app está actualizada en la última versión (v$currentVersionName).")
+                Log.d(TAG, "✅ La app está actualizada en la última versión (v$currentVersionName). El arranque continúa normal.")
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error durante la comprobación de actualización en arranque: ${e.message}", e)

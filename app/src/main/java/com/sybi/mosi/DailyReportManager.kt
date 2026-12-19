@@ -4,7 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
-import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import com.sybi.mosi.database.AppDatabase
 import kotlinx.coroutines.Dispatchers
@@ -44,7 +44,7 @@ object DailyReportManager {
     fun onTelemedicineStarted(context: Context, idUsuarioWeb: Int) {
         if (idUsuarioWeb <= 0) return
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putLong("telemed_start_$idUsuarioWeb", System.currentTimeMillis()).apply()
+        prefs.edit().putLong("telemed_start_$idUsuarioWeb", System.currentTimeMillis()).commit()
         Log.d(TAG, "Telemedicina iniciada para idUsuarioWeb=$idUsuarioWeb")
     }
 
@@ -61,7 +61,7 @@ object DailyReportManager {
         prefs.edit()
             .putInt(key, minutes)
             .remove("telemed_start_$idUsuarioWeb")
-            .apply()
+            .commit()
 
         Log.d(TAG, "Telemedicina finalizada para idUsuarioWeb=$idUsuarioWeb. Duración: $minutes min")
     }
@@ -73,30 +73,61 @@ object DailyReportManager {
         val key = "error_${idLocal}_$dateStr"
         val existing = prefs.getString(key, "") ?: ""
         val updated = if (existing.isBlank()) errorMessage else "$existing; $errorMessage"
-        prefs.edit().putString(key, updated).apply()
+        prefs.edit().putString(key, updated).commit()
         Log.d(TAG, "Error de sesión registrado para idLocal=$idLocal: $errorMessage")
     }
 
     // ── MÉTODOS DE REGISTRO DE INCIDENTES DE SISTEMA ──────────────────────
 
     fun recordBootIncident(context: Context) {
+        recordAppLaunchOrBoot(context)
+    }
+
+    fun recordAppLaunchOrBoot(context: Context) {
         val dateStr = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date())
         val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-        val lastBootKey = "last_boot_$dateStr"
-        val lastBootTime = prefs.getString(lastBootKey, "") ?: ""
-        if (lastBootTime == timeStr) return
+        // Limpieza de incidentes viejos (> 7 días)
+        limpiarIncidentesAntiguos(prefs)
 
-        prefs.edit().putString(lastBootKey, timeStr).apply()
-        val desc = "Inicio/Reencendido de equipo registrado a las $timeStr"
-        recordIncident(context, timeStr, "Reencendido", desc)
+        val currentUptime = SystemClock.elapsedRealtime()
+        val currentBootSession = System.currentTimeMillis() - currentUptime
+
+        val lastBootSession = prefs.getLong("last_boot_session_time", 0L)
+        val lastLaunchTimeStr = prefs.getString("last_launch_time_$dateStr", "") ?: ""
+
+        // Evitar duplicar registro si ocurre exactamente en el mismo minuto y sesión
+        if (lastLaunchTimeStr == timeStr && Math.abs(currentBootSession - lastBootSession) < 5000L) {
+            return
+        }
+
+        val isMachineReboot = if (lastBootSession == 0L) {
+            currentUptime < 300_000L // Menos de 5 minutos desde el encendido del sistema
+        } else {
+            Math.abs(currentBootSession - lastBootSession) > 30_000L
+        }
+
+        prefs.edit()
+            .putLong("last_boot_session_time", currentBootSession)
+            .putString("last_launch_time_$dateStr", timeStr)
+            .commit()
+
+        if (isMachineReboot) {
+            val desc = "Se reinició / encendió la máquina del quiosco a las $timeStr"
+            recordIncident(context, timeStr, "Reinicio de Máquina", desc)
+            Log.d(TAG, "💻 Incidente registrado: Reinicio de Máquina a las $timeStr")
+        } else {
+            val desc = "Se cerró y volvió a abrir la aplicación a las $timeStr"
+            recordIncident(context, timeStr, "Cierre/Apertura App", desc)
+            Log.d(TAG, "📱 Incidente registrado: Cierre y Apertura de App a las $timeStr")
+        }
     }
 
     fun recordInternetLost(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (prefs.getLong("offline_start_ms", 0L) == 0L) {
-            prefs.edit().putLong("offline_start_ms", System.currentTimeMillis()).apply()
+            prefs.edit().putLong("offline_start_ms", System.currentTimeMillis()).commit()
             Log.d(TAG, "Registrado inicio de desconexión a internet")
         }
     }
@@ -113,7 +144,7 @@ object DailyReportManager {
             val desc = "Se perdió la conexión a las $timeStartStr - Se restableció a las $timeEndStr (Duración: $durationMin min)"
             recordIncident(context, timeStartStr, "Conexión a Internet", desc)
 
-            prefs.edit().remove("offline_start_ms").apply()
+            prefs.edit().remove("offline_start_ms").commit()
             Log.d(TAG, "Registrado fin de desconexión a internet: $desc")
         }
     }
@@ -138,9 +169,40 @@ object DailyReportManager {
         val dateStr = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(Date())
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val timestamp = System.currentTimeMillis()
+        val seq = System.nanoTime() % 1_000_000
         val value = "$hora|$tipo|$descripcion"
-        prefs.edit().putString("inc_$dateStr#$timestamp", value).apply()
+        prefs.edit().putString("inc_${dateStr}#${timestamp}_${seq}", value).commit()
         Log.d(TAG, "Incidente registrado [$tipo]: $descripcion")
+    }
+
+    private fun limpiarIncidentesAntiguos(prefs: android.content.SharedPreferences) {
+        try {
+            val allKeys = prefs.all.keys
+            val sdf = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
+            val now = System.currentTimeMillis()
+            val sevenDaysMs = 7L * 24 * 60 * 60 * 1000
+
+            val editor = prefs.edit()
+            var changed = false
+
+            for (key in allKeys) {
+                if (key.startsWith("inc_") || key.startsWith("error_")) {
+                    val datePart = key.substringAfter("inc_").substringAfter("error_").substringBefore("#").substringAfter("_")
+                    try {
+                        val date = sdf.parse(datePart)
+                        if (date != null && (now - date.time) > sevenDaysMs) {
+                            editor.remove(key)
+                            changed = true
+                        }
+                    } catch (_: Exception) {}
+                }
+            }
+            if (changed) {
+                editor.commit()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error al limpiar incidentes antiguos: ${e.message}")
+        }
     }
 
     suspend fun obtenerIncidentesDelDia(context: Context): List<ItemIncidente> = withContext(Dispatchers.IO) {

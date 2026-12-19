@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Quiosco</string>
+    <string name="app_name">MOSI</string>
     <string name="seleccione_dia">Select day</string>
     <string name="seleccione_mes">Select month</string>
     <string name="seleccione_anio">Select year</string>

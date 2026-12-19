@@ -16,30 +16,41 @@ object TelemedicineOptimizer {
     /**
      * Aplica optimizaciones de alto rendimiento al iniciar la teleconsulta:
      * 1. Cambia el gobernador de CPU a 'performance' en todos los núcleos del RK3288.
-     * 2. Libera caché de memoria (drop_caches = 3) para dar RAM libre a WebRTC / Firefox.
-     * 3. Eleva la prioridad (niceness) y ajusta OOM score del navegador Firefox y de la app Mosi.
+     * 2. Eleva la prioridad (niceness) de la app MOSI de inmediato.
+     * 3. Programa la priorización de Firefox 2 segundos después para dar tiempo a que sus procesos nazcan.
+     *
+     * NOTA: Se removió `drop_caches = 3` del arranque porque vaciar la caché justo cuando Firefox abre
+     * saturaba la memoria flash eMMC con lecturas frías de librerías nativas (.so), congelando WebRTC.
      */
     fun optimizarParaTelemedicina() {
         Log.d(TAG, "🚀 [OPTIMIZADOR] Aplicando optimizaciones de sistema para telemedicina...")
-        val commands = mutableListOf<String>()
+        val immediateCommands = mutableListOf<String>()
 
         // 1. Fijar gobernador de CPU a 'performance' en todos los núcleos disponibles (RK3288 tiene 4 núcleos: cpu0 a cpu3)
-        commands.add("echo performance > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
-        commands.add("echo performance > /sys/devices/system/cpu/cpu1/cpufreq/scaling_governor")
-        commands.add("echo performance > /sys/devices/system/cpu/cpu2/cpufreq/scaling_governor")
-        commands.add("echo performance > /sys/devices/system/cpu/cpu3/cpufreq/scaling_governor")
+        immediateCommands.add("echo performance > /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
+        immediateCommands.add("echo performance > /sys/devices/system/cpu/cpu1/cpufreq/scaling_governor")
+        immediateCommands.add("echo performance > /sys/devices/system/cpu/cpu2/cpufreq/scaling_governor")
+        immediateCommands.add("echo performance > /sys/devices/system/cpu/cpu3/cpufreq/scaling_governor")
         // Alternativa comodín si la ruta varía
-        commands.add("for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do echo performance > \$g; done")
+        immediateCommands.add("for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do echo performance > \$g; done")
 
-        // 2. Liberar memoria caché y pagecache
-        commands.add("sync")
-        commands.add("echo 3 > /proc/sys/vm/drop_caches")
+        // 2. Priorizar proceso MOSI inmediatamente
+        immediateCommands.add("for pid in \$(pgrep com.sybi.mosi); do renice -n -10 -p \$pid; done")
 
-        // 3. Priorizar procesos (renice a máxima prioridad -15 para Firefox y Mosi)
-        commands.add("for pid in \$(pgrep org.mozilla.firefox); do renice -n -15 -p \$pid; echo -1000 > /proc/\$pid/oom_score_adj; done")
-        commands.add("for pid in \$(pgrep com.sybi.mosi); do renice -n -10 -p \$pid; done")
+        ejecutarComandosRoot(immediateCommands)
 
-        ejecutarComandosRoot(commands)
+        // 3. Priorizar Firefox 2 segundos después de lanzar CustomTabs, cuando el proceso ya fue creado por Android
+        ejecutor.execute {
+            try {
+                Thread.sleep(2000L)
+                val firefoxCommands = listOf(
+                    "for pid in \$(pgrep org.mozilla.firefox); do renice -n -15 -p \$pid; done"
+                )
+                ejecutarComandosRootBloqueante(firefoxCommands)
+            } catch (e: Exception) {
+                Log.w(TAG, "⚠️ Error en priorización diferida de Firefox: ${e.message}")
+            }
+        }
     }
 
     /**

@@ -43,7 +43,7 @@ class MosiApp : Application() {
         // Iniciar el servicio Serial en primer plano para mantener vivo el proceso durante llamadas de telemedicina
         startService(android.content.Intent(this, SerialService::class.java))
 
-        // Programar el envío automático del log de arranque a los 5 minutos del inicio
+        // Programar el envío automático del log de arranque a los 3 minutos del inicio
         AutoLogHelper.programarLogArranque(this)
 
         // Registrar incidente de reencendido/arranque y monitoreo de conectividad para el reporte diario
