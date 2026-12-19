@@ -17,7 +17,10 @@ import java.util.concurrent.TimeUnit
 /**
  * Decide CUANDO se aplica una actualizacion opcional.
  *
- * Una obligatoria no pasa por aqui: se instala y punto. Para las opcionales se le muestra al
+ * Una obligatoria no pasa por aqui: se instala y punto. Una lanzada desde el panel a una
+ * cabina concreta tampoco pasa por el aviso, pero si por las ventanas: si el encargo
+ * caduco con la cabina apagada, la asignacion sigue viva en el servidor y se recoge en la
+ * siguiente ventana. Para las opcionales se le muestra al
  * operador el aviso de tres opciones ([UpdatePromptActivity]):
  *
  *   - Actualizar ahora -> va directo a [UpdateActivity].
@@ -325,8 +328,14 @@ object UpdateScheduler {
 
             if (release == null) {
                 Log.d(TAG, "Ventana sin novedades: el quiosco ya esta al dia")
-            } else if (release.mandatory) {
-                Log.i(TAG, "Ventana: se aplica la actualizacion obligatoria ${release.tagName}")
+            } else if (release.seAplicaSinPreguntar()) {
+                // Asignada cuenta igual que obligatoria: si el encargo del panel caduco
+                // porque la cabina estaba apagada, la asignacion sigue viva en el
+                // servidor y es aqui donde se recoge. Sin esta rama, una version
+                // opcional lanzada a una cabina apagada acabaria en el aviso al
+                // operador y el boton del panel no habria servido de nada.
+                val porQue = release.motivoDeAplicacion()
+                Log.i(TAG, "Ventana: se aplica la actualizacion $porQue ${release.tagName}")
                 UpdateActivity.start(
                     context = ctx,
                     downloadUrl = release.downloadUrl,

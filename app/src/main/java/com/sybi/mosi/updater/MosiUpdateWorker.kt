@@ -40,11 +40,13 @@ class MosiUpdateWorker(appContext: Context, params: WorkerParameters) :
                 return Result.success()
             }
 
-            // Una actualizacion obligatoria no se negocia. Una opcional pasa por el aviso de
-            // tres opciones (actualizar / posponer / programar), que ademas respeta un aplazo
-            // o una programacion que el operador ya haya elegido.
-            if (release.mandatory) {
-                Log.i(TAG, "Actualizacion MOSI obligatoria ${release.tagName} detectada por el monitor")
+            // Una actualizacion obligatoria no se negocia, y una asignada desde el panel
+            // tampoco: la diferencia es quien decidio, no si se pregunta. Una opcional sin
+            // asignar pasa por el aviso de tres opciones (actualizar / posponer / programar),
+            // que ademas respeta un aplazo o una programacion que el operador ya haya elegido.
+            if (release.seAplicaSinPreguntar()) {
+                val porQue = release.motivoDeAplicacion()
+                Log.i(TAG, "Actualizacion MOSI $porQue ${release.tagName} detectada por el monitor")
                 UpdateActivity.start(
                     context = applicationContext,
                     downloadUrl = release.downloadUrl,

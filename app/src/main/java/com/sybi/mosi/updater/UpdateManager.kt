@@ -34,8 +34,39 @@ data class MosiRelease(
     val requestId: String = "",
     val source: String = "sybiml",
     /** `obligatoria` del canal: si es false la actualizacion NO se instala sola. */
-    val mandatory: Boolean = false
-)
+    val mandatory: Boolean = false,
+    /**
+     * El panel lanzo esta version a ESTA cabina.
+     *
+     * Cuenta como permiso para instalar igual que [mandatory]: la diferencia es
+     * quien lo dio. `mandatory` lo decide quien publica la version para todo el
+     * parque; `asignada` lo decide quien pulsa el boton de una cabina concreta.
+     * Las dos saltan el aviso al operador, ninguna salta las reglas de cuando se
+     * puede instalar.
+     */
+    val asignada: Boolean = false
+) {
+    /**
+     * Si esta version se aplica sin preguntarle al operador.
+     *
+     * La regla vive aqui y no repetida en cada llamador porque son tres -- el
+     * arranque, el monitor y la ventana diaria -- y la ultima vez que estuvo
+     * suelta se perdio en uno de ellos sin que nadie lo notara: el canal mandaba
+     * `obligatoria`, el arranque no la miraba, y la casilla del panel no hacia
+     * nada durante semanas.
+     *
+     * Decir que NO hay que preguntar no es decir que se instale ya. El cuando lo
+     * siguen decidiendo [EstadoQuiosco] y [UpdateScheduler].
+     */
+    fun seAplicaSinPreguntar(): Boolean = mandatory || asignada
+
+    /** Por que se aplica, para el log. */
+    fun motivoDeAplicacion(): String = when {
+        mandatory -> "obligatoria"
+        asignada -> "lanzada desde el panel"
+        else -> "opcional"
+    }
+}
 
 class UpdateManager(private val context: Context) {
 
@@ -79,7 +110,8 @@ class UpdateManager(private val context: Context) {
                 sha256 = update.sha256,
                 requestId = update.requestId,
                 source = "sybiml",
-                mandatory = update.mandatory
+                mandatory = update.mandatory,
+                asignada = update.asignada
             ))
         } catch (e: Exception) {
             Log.e(TAG, "Error consultando actualizaciones SybiML: ${e.message}")
@@ -323,8 +355,38 @@ class UpdateManager(private val context: Context) {
     }
 
     /**
-     * Revisa en el arranque si el canal MOSI asignó una nueva versión. Si la encuentra,
-     * inicia el flujo de actualización e instalación. Si no la encuentra, la app inicia normal.
+     * Revisa en el arranque si al quiosco le toca una version nueva.
+     *
+     * EL ARRANQUE SOLO APLICA LO QUE NO SE NEGOCIA. Son dos casos, y los dos
+     * tienen detras a alguien que ya decidio:
+     *
+     *   - obligatoria: quien publico la version la marco para todo el parque.
+     *   - asignada:    quien pulso el boton la eligio para ESTA cabina.
+     *
+     * Una version opcional y no asignada NO se instala en el arranque. No se
+     * pierde: queda para la via del panel -- que es la principal para las
+     * opcionales -- y para las ventanas diarias de [UpdateScheduler], donde el
+     * operador decide con el aviso de tres opciones. Instalarla aqui era lo que
+     * hacia que la casilla "obligatoria" del panel no sirviera de nada.
+     *
+     * LO QUE ESTA PUERTA NO DECIDE ES EL *CUANDO*. Las reglas de aplicacion
+     * siguen todas en pie y ninguna se salta, ni con una asignada:
+     *
+     *   1. Solo con el quiosco libre. [EstadoQuiosco.motivoParaEsperar] se
+     *      consulta al entrar y otra vez despues de la consulta al servidor,
+     *      porque entre las dos cosas puede haber entrado un paciente.
+     *   2. [UpdateActivity] vuelve a comprobarlo antes de instalar, y si el APK
+     *      ya esta descargado lo deja en espera con
+     *      [UpdateScheduler.dejarInstalacionPendiente].
+     *   3. Las ventanas de las 14:00 y las 16:00 reintentan cada 10 minutos
+     *      mientras el quiosco este ocupado, y abandonan a las 2 horas.
+     *   4. Un "posponer" o un "programar" del operador se respetan: eso lo
+     *      guarda [UpdateScheduler] y lo mira [UpdateScheduler.avisarSiProcede].
+     *
+     * De esas cuatro, una asignada se salta solo la 4 -- no espera al aviso del
+     * operador ni a la hora programada -- porque el administrador que pulso el
+     * boton es quien manda ahi. Las tres primeras se cumplen igual: nunca se
+     * instala encima de un paciente.
      */
     suspend fun checkAndAutoUpdateOnStartup(onStatusUpdate: ((String) -> Unit)? = null): Boolean = withContext(Dispatchers.IO) {
         try {
@@ -359,7 +421,21 @@ class UpdateManager(private val context: Context) {
             val latestTag = latestRelease.tagName
 
             if (esMasNueva(latestRelease, currentVersionName)) {
-                Log.i(TAG, "Nueva versión MOSI disponible al arranque: $latestTag (instalada: v$currentVersionName). Iniciando actualización...")
+                // La puerta. Lo que no es obligatorio ni asignado no se aplica aqui.
+                if (!latestRelease.seAplicaSinPreguntar()) {
+                    Log.i(TAG, "Version MOSI $latestTag disponible pero opcional y sin asignar: el arranque no la aplica.")
+                    onStatusUpdate?.invoke("Actualización $latestTag disponible (opcional).")
+                    // No se toca la agenda. MosiApp ya programa las ventanas al
+                    // arrancar, y volver a llamar a programarVentanasDiarias aqui
+                    // borraria KEY_LIMITE_REINTENTOS y reencolaria la ventana: una
+                    // cadena de reintentos en curso -- la que se reintenta cada 10
+                    // minutos mientras el quiosco este ocupado -- se perderia por
+                    // haber encontrado una version opcional.
+                    return@withContext false
+                }
+
+                val porQue = latestRelease.motivoDeAplicacion()
+                Log.i(TAG, "Nueva versión MOSI $porQue al arranque: $latestTag (instalada: v$currentVersionName). Iniciando actualización...")
                 onStatusUpdate?.invoke("Actualización encontrada ($latestTag). Iniciando descarga e instalación...")
 
                 UpdateActivity.start(
