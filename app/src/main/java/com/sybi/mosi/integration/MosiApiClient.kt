@@ -30,7 +30,16 @@ data class MosiAvailableUpdate(
     val apkUrl: String,
     val sha256: String,
     val mandatory: Boolean,
-    val requestId: String
+    val requestId: String,
+    /**
+     * El panel eligio esta version para ESTA cabina.
+     *
+     * No es lo mismo que `mandatory`: una opcional no se instala sola, pero una
+     * asignada si, porque ya hubo una persona decidiendo en el panel. Es lo que
+     * hace que el boton del directorio no dependa de que alguien acepte un aviso
+     * delante del quiosco.
+     */
+    val asignada: Boolean = false
 )
 
 data class MosiSucursal(val id: Int, val nombre: String) {
@@ -325,7 +334,8 @@ class MosiApiClient(private val context: Context) {
             apkUrl = url,
             sha256 = sha,
             mandatory = update.optBoolean("obligatoria", false),
-            requestId = requestId
+            requestId = requestId,
+            asignada = update.optBoolean("asignada", false)
         )
     }
 
