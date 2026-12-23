@@ -37,6 +37,22 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
+    <!-- 🎄 Adorno de temporada: lo elige el panel, cabina por cabina.
+         Va el ultimo del layout para quedar por encima de todo lo decorativo,
+         pero nunca intercepta toques (clickable=false), asi que los botones de
+         debajo siguen respondiendo igual. -->
+    <com.sybi.mosi.TemporadaView
+        android:id="@+id/temporadaOverlay"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:clickable="false"
+        android:focusable="false"
+        android:importantForAccessibility="no"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
     <!-- ✨ Franja de brillo diagonal decorativa sobre el fondo -->
     <com.sybi.mosi.ShineSweepView
         android:id="@+id/shineOverlay"

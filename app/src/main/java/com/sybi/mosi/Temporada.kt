@@ -1,0 +1,119 @@
+package com.sybi.mosi
+
+import android.content.Context
+import android.graphics.Color
+
+/**
+ * Temporadas visuales: el adorno que la cabina pinta en su pantalla de inicio y
+ * de reposo.
+ *
+ * Quien decide es el panel, por cabina, y el dato viaja en el latido
+ * (mosi_orden_consultar.php) como un campo "temporada". Es DECLARATIVO: viene en
+ * cada vuelta, asi que tanto enciende el adorno como lo apaga, y una cabina
+ * reinstalada se corrige sola en el siguiente sondeo. Mismo trato que
+ * [com.sybi.mosi.integration.LogoInicioRemoto] da al logotipo.
+ *
+ * Las claves son un contrato con el panel: estan en TemporadaVisual::CATALOGO del
+ * lado de PHP. Renombrar una aqui sin tocar alla deja cabinas esperando una
+ * temporada que nadie les mandara; al reves, deja al panel ofreciendo un adorno
+ * que la cabina no sabe pintar. Por eso [de] cae en [NINGUNA] ante cualquier
+ * clave desconocida en lugar de fallar: una cabina vieja que reciba una
+ * temporada nueva debe quedarse sin adorno, no romperse.
+ */
+enum class Temporada(
+    /** La clave que viaja en el JSON. No se cambia sin mirar el catalogo de PHP. */
+    val clave: String,
+    /** Colores de las figuras; se reparten al azar entre las particulas. */
+    val colores: IntArray,
+    /** Que figura se dibuja. El motor es el mismo para todas: cosas que caen. */
+    val figura: Figura,
+    /**
+     * Cuanto tarda una particula en cruzar la pantalla, en segundos. Mas alto es
+     * mas lento: la nieve cae despacio, el confeti no.
+     */
+    val caidaMin: Float,
+    val caidaMax: Float,
+    /** Cuantas particulas a la vez. Pocas a proposito: ver [TemporadaView]. */
+    val cuantas: Int
+) {
+    NINGUNA("ninguna", intArrayOf(), Figura.COPO, 1f, 1f, 0),
+
+    NAVIDAD(
+        "navidad",
+        intArrayOf(Color.WHITE, 0xFFE8F4FF.toInt(), 0xFFCFE6FF.toInt()),
+        Figura.COPO, 9f, 16f, 28
+    ),
+
+    ANO_NUEVO(
+        "ano_nuevo",
+        intArrayOf(0xFFFFD369.toInt(), 0xFFFFF3C4.toInt(), 0xFFE0B341.toInt()),
+        Figura.DESTELLO, 5f, 10f, 24
+    ),
+
+    DIA_MUERTOS(
+        "dia_muertos",
+        intArrayOf(0xFFFF8A00.toInt(), 0xFFFFB74D.toInt(), 0xFFD84315.toInt()),
+        Figura.PETALO, 6f, 11f, 24
+    ),
+
+    PATRIO(
+        "patrio",
+        intArrayOf(0xFF006847.toInt(), Color.WHITE, 0xFFCE1126.toInt()),
+        Figura.CONFETI, 4f, 8f, 26
+    ),
+
+    SAN_VALENTIN(
+        "san_valentin",
+        intArrayOf(0xFFE8536F.toInt(), 0xFFFF93A8.toInt(), 0xFFFFD1DA.toInt()),
+        Figura.CORAZON, 7f, 13f, 20
+    ),
+
+    PRIMAVERA(
+        "primavera",
+        intArrayOf(0xFFFFC2D4.toInt(), 0xFFFFE0EA.toInt(), 0xFFF7A8C0.toInt()),
+        Figura.PETALO, 7f, 13f, 22
+    );
+
+    enum class Figura { COPO, PETALO, CONFETI, CORAZON, DESTELLO }
+
+    companion object {
+
+        private const val PREFS = "AppPrefs"
+        private const val PREF_TEMPORADA = "TemporadaVisual"
+
+        /** Traduce la clave del panel; lo desconocido cae en [NINGUNA]. */
+        fun de(clave: String?): Temporada {
+            val c = clave?.trim()?.lowercase().orEmpty()
+            return values().firstOrNull { it.clave == c } ?: NINGUNA
+        }
+
+        /** La temporada puesta ahora mismo en esta cabina. */
+        fun actual(context: Context): Temporada =
+            de(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_TEMPORADA, null))
+
+        /**
+         * Guarda lo que mando el panel.
+         *
+         * **Quien manda es esta memoria, no la red.** El latido solo avisa de los
+         * cambios: la pantalla pinta siempre lo que hay guardado aqui, sin
+         * consultar nada, asi que un corte de internet no quita el adorno.
+         *
+         * Por eso `clave == null` NO apaga nada. En el panel, null significa "no
+         * lo se" -- falta la columna, o la base tropezo -- y apagar el adorno de
+         * todo el parque por un hipo de base de datos seria el peor desenlace
+         * posible para un adorno. Apagarlo de verdad se pide con "ninguna", que
+         * es una decision de alguien y si se obedece.
+         *
+         * @return true solo si cambio respecto a lo que habia, para no rehacer
+         *   nada en los casi 3,000 latidos diarios que no traen novedad.
+         */
+        fun guardar(context: Context, clave: String?): Boolean {
+            if (clave == null) return false
+            val nueva = de(clave)
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            if (nueva == de(prefs.getString(PREF_TEMPORADA, null))) return false
+            prefs.edit().putString(PREF_TEMPORADA, nueva.clave).apply()
+            return true
+        }
+    }
+}
