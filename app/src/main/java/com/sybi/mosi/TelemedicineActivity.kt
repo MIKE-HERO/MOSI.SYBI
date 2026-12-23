@@ -170,20 +170,24 @@ class TelemedicineActivity : BaseActivity() {
      * Le cede la cámara al navegador ANTES de abrirlo.
      *
      * Se cierran los clientes Camera2 activos en la app y se aguarda un tiempo de reposo
-     * silencioso (1.2 s) para permitir que el HAL y el driver USB suelten el descriptor /dev/video0.
+     * silencioso (2.5 s) para permitir que el HAL y el driver USB suelten el descriptor /dev/video0.
      * IMPORTANTE: NO debemos intentar abrir y cerrar la cámara con Camera2 (probarApertura)
      * para comprobar si está libre justo antes de abrir Firefox. Hacerlo encolaba una nueva apertura
      * en el HAL del hardware milisegundos antes de que el navegador solicitara WebRTC, provocando
      * que la cámara apareciera ocupada o hiciera colapsar el driver UVC en RK3288.
      */
     private fun abrirConsulta() {
+        tvEstado.text = "Preparando la cámara para la teleconsulta..."
         val abiertas = Camera2Helper.cuantasAbiertas()
         val cerradas = Camera2Helper.cerrarTodas()
         Log.d(TAG, "📸 Camera2: $abiertas cliente(s) con la cámara abierta, $cerradas cerrada(s) antes de CustomTabs")
 
+        // Solicita recolección de basura para liberar inmediatamente handles y buffers nativos en JNI/Android OS
+        System.gc()
+
         lifecycleScope.launch {
-            Log.i(TAG, "📸 [CESIÓN DE CÁMARA] Clientes Camera2 cerrados ($cerradas). Aguardando tiempo de reposo del hardware USB (1200 ms)...")
-            delay(1200L)
+            Log.i(TAG, "📸 [CESIÓN DE CÁMARA] Clientes Camera2 cerrados ($cerradas). Aguardando tiempo de reposo del hardware USB (2500 ms)...")
+            delay(2500L)
             lanzarCustomTabs()
         }
     }
