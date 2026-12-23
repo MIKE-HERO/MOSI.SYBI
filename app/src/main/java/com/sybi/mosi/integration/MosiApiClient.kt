@@ -579,8 +579,25 @@ class MosiApiClient(private val context: Context) {
         // RemoteAuth de VideoLoop admite de 4 a 32 caracteres sin espacios: lo
         // que no cumpla eso no lo aceptaria, asi que se descarta aqui antes de
         // pisar la clave buena que ya tiene la cabina.
-        val clave = datos?.optString("videoloop_clave").orEmpty().trim()
-        val videoloopClave = clave.takeIf { it.length in 4..32 && it.none(Char::isWhitespace) }
+        //
+        // El isNull NO sobra, y aqui el precio de que falte es alto. El panel
+        // manda "videoloop_clave": null en casi todos los latidos -- la clave
+        // viene una sola vez y el servidor la borra al entregarla -- y en Android
+        // optString sobre un null de JSON devuelve la CADENA "null". Que son
+        // cuatro caracteres sin espacios, o sea que pasaba el filtro de abajo y
+        // la cabina se guardaba "null" COMO CLAVE, perdiendo la buena para
+        // siempre. El aviso ni se repetia, porque a la vuelta siguiente la
+        // guardada ya era igual a la recibida.
+        val claveCruda = datos
+            ?.takeIf { it.has("videoloop_clave") && !it.isNull("videoloop_clave") }
+            ?.optString("videoloop_clave").orEmpty().trim()
+        val videoloopClave = claveCruda.takeIf {
+            it.length in 4..32 &&
+                it.none(Char::isWhitespace) &&
+                // Cinturon y tirantes: aunque el guardia de arriba fallara en
+                // alguna version de Android, "null" nunca es una clave.
+                !it.equals("null", ignoreCase = true)
+        }
 
         val tareaJson = datos?.optJSONObject("tarea")
         val tareaNonce = tareaJson?.optString("nonce").orEmpty()

@@ -124,7 +124,14 @@ object VideoLoopRemote {
 
     fun getSavedKey(context: Context): String {
         val prefs = context.getSharedPreferences("DevicePrefs", Context.MODE_PRIVATE)
-        return prefs.getString(PREF_VIDEOLOOP_KEY, "") ?: ""
+        val guardada = prefs.getString(PREF_VIDEOLOOP_KEY, "").orEmpty().trim()
+        // Una cabina pudo guardarse la cadena "null" como clave: el panel manda
+        // videoloop_clave en null en casi cada latido y, sin el guardia que ahora
+        // tiene MosiApiClient, optString de Android la convertia en esa cadena.
+        // Se trata como SIN clave para que el panel pueda mandarle una buena y la
+        // cabina se recupere sola, en vez de tener que ir a la clinica. Nadie
+        // elige "null" como clave a proposito.
+        return if (guardada.equals("null", ignoreCase = true)) "" else guardada
     }
 
     /** Si está desactivado, la pantalla de medición no envía órdenes a VideoLoop. */
@@ -141,9 +148,16 @@ object VideoLoopRemote {
     }
 
     fun saveKey(context: Context, key: String) {
+        val limpia = key.trim()
+        // Ultima puerta antes de la memoria: guardar "null" deja a la cabina
+        // desemparejada y sin sintoma visible. Mejor no guardar nada.
+        if (limpia.equals("null", ignoreCase = true)) {
+            Log.w(TAG, "Se intento guardar \"null\" como clave de VideoLoop; se ignora")
+            return
+        }
         context.getSharedPreferences("DevicePrefs", Context.MODE_PRIVATE)
             .edit()
-            .putString(PREF_VIDEOLOOP_KEY, key.trim())
+            .putString(PREF_VIDEOLOOP_KEY, limpia)
             .apply()
     }
 
