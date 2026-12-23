@@ -105,7 +105,14 @@ data class MosiSondeo(
      */
     val videoloopClave: String?,
     /** El encargo que el panel dejo para esta cabina, si hay alguno. */
-    val tarea: MosiTarea? = null
+    val tarea: MosiTarea? = null,
+    /**
+     * Temporada visual que el panel eligio para ESTA cabina: el adorno de la
+     * pantalla de inicio. Declarativa como [logoInicio] y por lo mismo -- viene
+     * en cada vuelta, asi que tanto lo enciende como lo apaga. null es sin
+     * adorno, y es tambien lo que llega de un panel que aun no tiene la columna.
+     */
+    val temporada: String? = null
 )
 
 /** Una tarea que el panel dejo para esta cabina. Hoy solo hay una clase. */
@@ -582,7 +589,11 @@ class MosiApiClient(private val context: Context) {
             datos = tareaJson.optJSONObject("datos") ?: JSONObject()
         )
 
-        return MosiSondeo(orden, logoInicio, videoloopClave, tarea)
+        // Se pasa en crudo: traducirla es cosa de Temporada.de(), que cae en
+        // NINGUNA ante una clave que esta version no conozca.
+        val temporada = datos?.optString("temporada").orEmpty().trim().takeIf { it.isNotBlank() }
+
+        return MosiSondeo(orden, logoInicio, videoloopClave, tarea, temporada)
     }
 
     /**

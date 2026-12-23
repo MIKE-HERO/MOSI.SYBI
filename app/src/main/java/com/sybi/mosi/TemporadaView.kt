@@ -1,0 +1,258 @@
+package com.sybi.mosi
+
+import android.animation.ValueAnimator
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.util.AttributeSet
+import android.view.View
+import android.view.animation.LinearInterpolator
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.random.Random
+
+/**
+ * Adorno de temporada: figuras que caen de arriba abajo sobre la pantalla de
+ * inicio y de reposo. Que figura y que colores lo dice [Temporada], y quien
+ * elige la temporada es el panel, por cabina.
+ *
+ * Hermana de [ShineSweepView] y con la misma disciplina, por los mismos motivos:
+ * puramente decorativa, nunca intercepta toques, y se arranca y se para desde
+ * onResume/onPause de la pantalla.
+ *
+ * Tres decisiones que conviene no deshacer:
+ *
+ *  - **Pocas particulas.** Veinte y pico, no cientos. Estas cabinas son tablets
+ *    con Android 7.1 y durante la jornada hacen teleconsulta por WebRTC y hablan
+ *    con cuatro puertos serie. Un adorno no puede competir por CPU con el video.
+ *
+ *  - **Cero reservas de memoria dentro de [onDraw].** Los arreglos y el [Path]
+ *    del corazon se crean una vez. Reservar en cada fotograma a 60 fps dispara
+ *    al recolector y la pantalla empieza a dar tirones.
+ *
+ *  - **Se para sola al desengancharse de la ventana.** Si no, una pantalla que
+ *    pasa a segundo plano dejaria el animador girando y la cabina gastando bateria
+ *    y CPU por algo que nadie esta viendo.
+ *
+ * Uso: anadirla como ultimo hijo del layout (asi queda por encima) y llamar
+ * [aplicar] cuando cambie la temporada, [iniciar] en onResume y [detener] en
+ * onPause.
+ */
+class TemporadaView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : View(context, attrs, defStyleAttr) {
+
+    /** Tope duro. Aunque una temporada pida mas, de aqui no pasa. */
+    private val maximo = 32
+
+    // Estado de cada particula, en arreglos paralelos para no reservar objetos.
+    private val x = FloatArray(maximo)
+    private val y = FloatArray(maximo)          // 0..1 del alto, para no depender del tamano
+    private val tam = FloatArray(maximo)
+    private val velocidad = FloatArray(maximo)  // fraccion de pantalla por segundo
+    private val deriva = FloatArray(maximo)     // vaiven horizontal
+    private val fase = FloatArray(maximo)
+    private val giro = FloatArray(maximo)
+    private val color = IntArray(maximo)
+
+    private var activas = 0
+    private var temporada = Temporada.NINGUNA
+
+    private val pincel = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val corazon = Path()
+    private var animador: ValueAnimator? = null
+    private var ultimoNanos = 0L
+    private val azar = Random(System.nanoTime())
+
+    init {
+        // Decorativa: que no se coma un toque destinado a un boton de abajo.
+        isClickable = false
+        isFocusable = false
+        setWillNotDraw(false)
+        construirCorazon()
+    }
+
+    /**
+     * Cambia la temporada. Si es la misma no rehace nada: el latido pasa casi
+     * 3,000 veces al dia y casi siempre dice lo mismo.
+     */
+    fun aplicar(nueva: Temporada) {
+        if (nueva == temporada) return
+        temporada = nueva
+        activas = if (nueva == Temporada.NINGUNA) 0 else minOf(nueva.cuantas, maximo)
+        for (i in 0 until activas) sembrar(i, desdeArriba = false)
+        visibility = if (activas == 0) GONE else VISIBLE
+        if (activas == 0) detener() else if (isAttachedToWindow) iniciar()
+        invalidate()
+    }
+
+    /** Arranca la animacion. Llamarlo dos veces no crea dos animadores. */
+    fun iniciar() {
+        if (activas == 0 || animador != null) return
+        ultimoNanos = 0L
+        animador = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1_000L
+            repeatCount = ValueAnimator.INFINITE
+            interpolator = LinearInterpolator()
+            addUpdateListener { avanzar() }
+            start()
+        }
+    }
+
+    fun detener() {
+        animador?.cancel()
+        animador = null
+    }
+
+    override fun onDetachedFromWindow() {
+        // Lo primero, antes de que super se lleve la vista: un animador vivo sobre
+        // una vista desenganchada es CPU quemada sin que nadie lo vea.
+        detener()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onVisibilityChanged(changedView: View, visibility: Int) {
+        super.onVisibilityChanged(changedView, visibility)
+        if (visibility == VISIBLE) iniciar() else detener()
+    }
+
+    /**
+     * Avanza el tiempo. Se mide el transcurrido de verdad en lugar de suponer un
+     * paso fijo: si la cabina se atasca un momento -- y se atasca, porque comparte
+     * el equipo con el video -- un paso fijo haria que las figuras se arrastraran
+     * a camara lenta en vez de seguir cayendo a su ritmo.
+     */
+    private fun avanzar() {
+        val ahora = System.nanoTime()
+        if (ultimoNanos == 0L) { ultimoNanos = ahora; return }
+        var dt = (ahora - ultimoNanos) / 1_000_000_000f
+        ultimoNanos = ahora
+        // Tras una pausa larga el salto seria enorme y las figuras darian un
+        // brinco; se recorta a un paso razonable.
+        if (dt > 0.1f) dt = 0.1f
+
+        for (i in 0 until activas) {
+            y[i] += velocidad[i] * dt
+            fase[i] += dt
+            giro[i] += dt * 40f
+            if (y[i] > 1.1f) sembrar(i, desdeArriba = true)
+        }
+        postInvalidateOnAnimation()
+    }
+
+    /** Coloca una particula. Al arrancar se reparten por toda la pantalla; luego nacen arriba. */
+    private fun sembrar(i: Int, desdeArriba: Boolean) {
+        val t = temporada
+        if (t.colores.isEmpty()) return
+        x[i] = azar.nextFloat()
+        y[i] = if (desdeArriba) -0.08f - azar.nextFloat() * 0.12f else azar.nextFloat()
+        tam[i] = 0.4f + azar.nextFloat() * 0.6f
+        val segundos = t.caidaMin + azar.nextFloat() * (t.caidaMax - t.caidaMin)
+        velocidad[i] = 1f / segundos
+        deriva[i] = 0.004f + azar.nextFloat() * 0.014f
+        fase[i] = azar.nextFloat() * 6.28f
+        giro[i] = azar.nextFloat() * 360f
+        color[i] = t.colores[azar.nextInt(t.colores.size)]
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (activas == 0) return
+        val an = width.toFloat()
+        val al = height.toFloat()
+        if (an <= 0f || al <= 0f) return
+
+        // El tamano se saca del ancho para que una figura se vea igual de grande
+        // en una pantalla de 7 pulgadas y en una de 10.
+        val base = an * 0.012f
+
+        for (i in 0 until activas) {
+            val cy = y[i] * al
+            if (cy < -base * 4f || cy > al + base * 4f) continue
+            // El vaiven va en el dibujo y no en la posicion guardada: asi una
+            // figura nunca se escapa por el lado de la pantalla.
+            val cx = x[i] * an + sin(fase[i].toDouble()).toFloat() * deriva[i] * an
+            val r = base * tam[i]
+
+            pincel.color = color[i]
+            // Semitransparente siempre: el adorno no debe tapar lo que se lee.
+            pincel.alpha = (120 + (tam[i] * 90f).toInt()).coerceAtMost(220)
+
+            when (temporada.figura) {
+                Temporada.Figura.COPO -> dibujarCopo(canvas, cx, cy, r)
+                Temporada.Figura.PETALO -> dibujarPetalo(canvas, cx, cy, r, giro[i])
+                Temporada.Figura.CONFETI -> dibujarConfeti(canvas, cx, cy, r, giro[i])
+                Temporada.Figura.CORAZON -> dibujarCorazon(canvas, cx, cy, r, giro[i])
+                Temporada.Figura.DESTELLO -> dibujarDestello(canvas, cx, cy, r, fase[i])
+            }
+        }
+    }
+
+    private fun dibujarCopo(canvas: Canvas, cx: Float, cy: Float, r: Float) {
+        pincel.style = Paint.Style.STROKE
+        pincel.strokeWidth = (r * 0.22f).coerceAtLeast(1f)
+        // Tres rectas cruzadas: seis puntas, que es lo que lee el ojo como copo
+        // sin pagar un dibujo caro por particula.
+        var k = 0
+        while (k < 3) {
+            val ang = Math.toRadians((k * 60).toDouble())
+            val dx = cos(ang).toFloat() * r
+            val dy = sin(ang).toFloat() * r
+            canvas.drawLine(cx - dx, cy - dy, cx + dx, cy + dy, pincel)
+            k++
+        }
+        pincel.style = Paint.Style.FILL
+        canvas.drawCircle(cx, cy, r * 0.18f, pincel)
+    }
+
+    private fun dibujarPetalo(canvas: Canvas, cx: Float, cy: Float, r: Float, grados: Float) {
+        pincel.style = Paint.Style.FILL
+        canvas.save()
+        canvas.rotate(grados, cx, cy)
+        canvas.drawOval(cx - r, cy - r * 0.55f, cx + r, cy + r * 0.55f, pincel)
+        canvas.restore()
+    }
+
+    private fun dibujarConfeti(canvas: Canvas, cx: Float, cy: Float, r: Float, grados: Float) {
+        pincel.style = Paint.Style.FILL
+        canvas.save()
+        canvas.rotate(grados, cx, cy)
+        canvas.drawRect(cx - r * 0.8f, cy - r * 0.35f, cx + r * 0.8f, cy + r * 0.35f, pincel)
+        canvas.restore()
+    }
+
+    private fun dibujarCorazon(canvas: Canvas, cx: Float, cy: Float, r: Float, grados: Float) {
+        pincel.style = Paint.Style.FILL
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.rotate(grados * 0.25f)
+        canvas.scale(r, r)
+        canvas.drawPath(corazon, pincel)
+        canvas.restore()
+    }
+
+    private fun dibujarDestello(canvas: Canvas, cx: Float, cy: Float, r: Float, fase: Float) {
+        // El destello parpadea: es lo que lo distingue de un confeti redondo.
+        val brillo = 0.55f + 0.45f * sin(fase.toDouble() * 2.0).toFloat()
+        val alphaPrevio = pincel.alpha
+        pincel.alpha = (alphaPrevio * brillo).toInt().coerceIn(30, 255)
+        pincel.style = Paint.Style.STROKE
+        pincel.strokeWidth = (r * 0.3f).coerceAtLeast(1f)
+        canvas.drawLine(cx - r, cy, cx + r, cy, pincel)
+        canvas.drawLine(cx, cy - r, cx, cy + r, pincel)
+        pincel.style = Paint.Style.FILL
+        canvas.drawCircle(cx, cy, r * 0.25f, pincel)
+        pincel.alpha = alphaPrevio
+    }
+
+    /** El corazon se arma una vez a tamano 1 y se escala al dibujar. */
+    private fun construirCorazon() {
+        corazon.reset()
+        corazon.moveTo(0f, 0.45f)
+        corazon.cubicTo(-1.1f, -0.3f, -0.55f, -1.0f, 0f, -0.35f)
+        corazon.cubicTo(0.55f, -1.0f, 1.1f, -0.3f, 0f, 0.45f)
+        corazon.close()
+    }
+}

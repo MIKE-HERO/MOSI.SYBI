@@ -56,6 +56,7 @@ class MainActivity : BaseActivity() {
 
     // Efectos de "pantalla viva" en reposo
     private lateinit var shineOverlay: ShineSweepView
+    private lateinit var temporadaOverlay: TemporadaView
     private lateinit var imgLogo: ImageView
     private lateinit var rootLayout: View
     private lateinit var settingsSurface: View
@@ -125,6 +126,7 @@ class MainActivity : BaseActivity() {
         val btnSettings = findViewById<View>(R.id.btnSettings)
         val touchInterceptor = findViewById<View>(R.id.touchInterceptor)
         shineOverlay = findViewById(R.id.shineOverlay)
+        temporadaOverlay = findViewById(R.id.temporadaOverlay)
         medicalBackground = findViewById(R.id.medicalBackground)
         backgroundColorMask = findViewById(R.id.backgroundColorMask)   // ✅ NUEVO
 
@@ -663,6 +665,11 @@ class MainActivity : BaseActivity() {
             )
         }
         shineOverlay.startSweeping()
+        // Se relee en cada vuelta a primer plano, no solo al crear la pantalla:
+        // el panel pudo cambiar la temporada mientras habia una medicion en curso,
+        // y este es el momento en que se nota.
+        temporadaOverlay.aplicar(Temporada.actual(this))
+        temporadaOverlay.iniciar()
         startBreathingEffect()
         updateLanguageButtonVisibility()
 
@@ -746,6 +753,7 @@ class MainActivity : BaseActivity() {
         actualizacionHandler.removeCallbacks(actualizacionRunnable)
         stopHeartbeatLoop()
         shineOverlay.stopSweeping()
+        temporadaOverlay.detener()
         stopBreathingEffect()
         isLaunchingLogin = true
     }

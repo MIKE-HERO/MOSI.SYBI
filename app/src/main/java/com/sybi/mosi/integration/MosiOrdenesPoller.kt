@@ -2,6 +2,7 @@ package com.sybi.mosi.integration
 
 import android.content.Context
 import android.util.Log
+import com.sybi.mosi.Temporada
 import com.sybi.mosi.integration.DiagnosticoRedCliente.aJson
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -120,6 +121,14 @@ object MosiOrdenesPoller {
         // compara con el aplicado y lo normal es que no haya nada que hacer.
         try {
             LogoInicioRemoto.aplicarSiCambio(context, sondeo.logoInicio)
+
+            // La temporada solo se guarda: quien la pinta es la pantalla de
+            // inicio cuando vuelve a primer plano. No se avisa a nadie porque
+            // si la cabina esta en una medicion no hay adorno que cambiar, y
+            // cuando regrese al inicio leera el valor nuevo.
+            if (Temporada.guardar(context, sondeo.temporada)) {
+                Log.i(TAG, "\uD83C\uDF84 Temporada visual: ${Temporada.actual(context).clave}")
+            }
         } catch (e: Exception) {
             // Que el logo no se pueda aplicar no puede impedir que la cabina
             // atienda sus ordenes, que es para lo que existe este sondeo.
