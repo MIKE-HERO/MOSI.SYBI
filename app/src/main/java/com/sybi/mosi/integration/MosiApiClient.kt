@@ -591,7 +591,13 @@ class MosiApiClient(private val context: Context) {
 
         // Se pasa en crudo: traducirla es cosa de Temporada.de(), que cae en
         // NINGUNA ante una clave que esta version no conozca.
-        val temporada = datos?.optString("temporada").orEmpty().trim().takeIf { it.isNotBlank() }
+        //
+        // El isNull no sobra: en Android, optString sobre un null de JSON
+        // devuelve la CADENA "null", no vacio. Y el panel manda
+        // "temporada": null cuando no hay adorno, que es el caso normal.
+        val temporada = datos
+            ?.takeIf { it.has("temporada") && !it.isNull("temporada") }
+            ?.optString("temporada").orEmpty().trim().takeIf { it.isNotBlank() }
 
         return MosiSondeo(orden, logoInicio, videoloopClave, tarea, temporada)
     }
