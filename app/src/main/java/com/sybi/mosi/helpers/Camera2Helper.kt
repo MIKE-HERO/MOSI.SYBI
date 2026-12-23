@@ -67,6 +67,12 @@ class Camera2Helper(
         private const val MAX_BARRIDOS_LISTA = 3
         private const val ESPERA_ENTRE_BARRIDOS_MS = 1500L
 
+        // Cuanto se mantiene vivo el hilo de fondo tras stopCamera() cuando hay
+        // una apertura en vuelo, para que el callback pueda llegar y cerrar el
+        // dispositivo. Matar el looper antes descarta ese callback y la camara
+        // se queda abierta hasta que muera el proceso.
+        private const val ESPERA_APERTURA_EN_VUELO_MS = 3000L
+
         // ════════════════════════════════════════════════════════════════
         // QUIEN TIENE LA CAMARA, A NIVEL DE PROCESO
         // ════════════════════════════════════════════════════════════════
@@ -89,12 +95,20 @@ class Camera2Helper(
          * Android el acceso es exclusivo, asi que mientras la app la tenga
          * abierta el navegador no la ve -- ni siquiera enumerada, con camaras
          * USB.
+         *
+         * El criterio NO es isCameraRunning. Esa bandera dice si el helper
+         * quiere la camara, no si la tiene: openCamera() es asincrono, asi que
+         * entre la peticion y onOpened hay un hueco en el que la bandera ya
+         * puede estar en false y el dispositivo abrirse igual. Si ahi no se
+         * mira tambien [cameraDevice] y [aperturaEnVuelo], se deja un
+         * dispositivo abierto que nadie va a cerrar, y con camaras USB eso no
+         * se nota como "ocupada": se nota como que el navegador NO VE NINGUNA.
          */
         fun cerrarTodas(): Int {
             val vivas = synchronized(ACTIVAS) { ACTIVAS.toList() }
             var cerradas = 0
             vivas.forEach { helper ->
-                if (helper.isCameraRunning) {
+                if (helper.tieneCamara()) {
                     runCatching { helper.stopCamera() }
                         .onSuccess { cerradas++ }
                         .onFailure { Log.w(TAG, "No se pudo cerrar un Camera2Helper: ${it.message}") }
@@ -105,7 +119,7 @@ class Camera2Helper(
 
         /** Cuantas instancias tienen la camara abierta ahora mismo. */
         fun cuantasAbiertas(): Int =
-            synchronized(ACTIVAS) { ACTIVAS.count { it.isCameraRunning } }
+            synchronized(ACTIVAS) { ACTIVAS.count { it.tieneCamara() } }
 
         fun getAvailableCameraIds(context: Context): List<String> {
             return try {
@@ -141,6 +155,18 @@ class Camera2Helper(
     // Reintentos cuando la cámara está tomada por otro proceso (ver companion)
     private var intentosOcupada: Int = 0
     private var barridosLista: Int = 0
+
+    /**
+     * Hay una llamada a openCamera() pedida y todavia sin respuesta.
+     *
+     * Volatil porque se escribe desde el hilo que pide la apertura y se lee
+     * desde [cerrarTodas], que corre en el hilo principal de otra activity.
+     */
+    @Volatile private var aperturaEnVuelo: Boolean = false
+
+    /** true si este helper tiene la camara, la esta abriendo, o cree tenerla. */
+    private fun tieneCamara(): Boolean =
+        isCameraRunning || cameraDevice != null || aperturaEnVuelo
 
     /**
      * Inicia la cámara. Si el TextureView ya está listo abre de inmediato,
@@ -287,11 +313,18 @@ class Camera2Helper(
      */
     private fun openNextCameraInternal() {
         if (cameraPriorityList.isEmpty()) {
+            // Con camaras USB la lista vacia es el caso NORMAL mientras otro
+            // proceso las tiene: no se enumeran siquiera. Antes se volvia aqui
+            // en silencio, sin reenumerar nunca y dejando isCameraRunning en
+            // true, de modo que toda llamada posterior a startCamera() salia
+            // por su guardia: la camara no volvia hasta destruir la activity.
             Log.e(TAG, "❌ Lista de cámaras vacía, no se puede abrir")
+            if (!programarBarrido("lista vacía")) rendirse("ninguna cámara apareció en el sistema")
             return
         }
         if (currentCameraIndex >= cameraPriorityList.size) {
-            Log.e(TAG, "❌ Todas las cámaras fallaron. Abortando.")
+            Log.e(TAG, "❌ Todas las cámaras fallaron.")
+            if (!programarBarrido("índice agotado")) rendirse("todas las cámaras fallaron")
             return
         }
 
@@ -333,8 +366,24 @@ class Camera2Helper(
         }
 
         try {
+            aperturaEnVuelo = true
             cameraManager.openCamera(activeCameraId, object : CameraDevice.StateCallback() {
                 override fun onOpened(device: CameraDevice) {
+                    aperturaEnVuelo = false
+
+                    // La camara se pidio y, mientras llegaba, alguien decidio que
+                    // ya no la queremos: lo normal es que sea la teleconsulta
+                    // cediendosela al navegador. Si aqui se guardara el
+                    // dispositivo, quedaria abierto sin nadie que lo cierre --
+                    // stopCamera() ya paso -- y el navegador no veria ninguna
+                    // camara USB. Se cierra en el acto.
+                    if (!isCameraRunning) {
+                        Log.w(TAG, "📸 Cámara $activeCameraId abrió cuando ya no se quería; se cierra en el acto")
+                        runCatching { device.close() }
+                        cameraDevice = null
+                        return
+                    }
+
                     Log.d(TAG, "✅ Cámara $activeCameraId abierta correctamente")
                     intentosOcupada = 0
                     barridosLista = 0
@@ -343,6 +392,7 @@ class Camera2Helper(
                 }
 
                 override fun onDisconnected(device: CameraDevice) {
+                    aperturaEnVuelo = false
                     // Pasa cuando se desconecta el USB o cuando otro cliente de
                     // mayor prioridad se lleva el dispositivo (p. ej. el
                     // navegador al iniciar la videollamada).
@@ -353,6 +403,7 @@ class Camera2Helper(
                 }
 
                 override fun onError(device: CameraDevice, error: Int) {
+                    aperturaEnVuelo = false
                     val motivo = when (error) {
                         CameraDevice.StateCallback.ERROR_CAMERA_IN_USE -> "ERROR_CAMERA_IN_USE (otro proceso tiene la cámara)"
                         CameraDevice.StateCallback.ERROR_MAX_CAMERAS_IN_USE -> "ERROR_MAX_CAMERAS_IN_USE (límite de cámaras abiertas)"
@@ -378,8 +429,10 @@ class Camera2Helper(
                 }
             }, backgroundHandler)
         } catch (e: SecurityException) {
+            aperturaEnVuelo = false
             Log.e(TAG, "❌ Error de permisos: ${e.message}")
         } catch (e: Exception) {
+            aperturaEnVuelo = false
             Log.e(TAG, "❌ Excepción abriendo cámara $activeCameraId: ${e.message}")
             tryNextCamera()
         }
@@ -398,19 +451,43 @@ class Camera2Helper(
         // aún sin reenumerar) dejaba la app sin cámara hasta reiniciarla.
         // Ahora se vuelve a barrer la lista completa unas pocas veces,
         // reenumerando el CameraManager en cada barrido.
-        if (isCameraRunning && barridosLista < MAX_BARRIDOS_LISTA) {
-            barridosLista++
-            Log.w(TAG, "🔁 Lista agotada; barrido completo $barridosLista/$MAX_BARRIDOS_LISTA en ${ESPERA_ENTRE_BARRIDOS_MS} ms")
-            backgroundHandler?.postDelayed({
-                if (!isCameraRunning) return@postDelayed
-                intentosOcupada = 0
-                enumerarYPriorizarCamaras()
-                openNextCameraInternal()
-            }, ESPERA_ENTRE_BARRIDOS_MS)
-            return
-        }
+        if (programarBarrido("lista agotada")) return
 
-        Log.e(TAG, "❌ No quedan más cámaras por probar")
+        rendirse("no quedan más cámaras por probar")
+    }
+
+    /**
+     * Programa un barrido completo: reenumera el CameraManager y vuelve a
+     * intentarlo desde el principio. Devuelve false si ya se gastaron los
+     * barridos o la camara dejo de quererse.
+     */
+    private fun programarBarrido(motivo: String): Boolean {
+        if (!isCameraRunning || barridosLista >= MAX_BARRIDOS_LISTA) return false
+
+        barridosLista++
+        Log.w(TAG, "🔁 $motivo; barrido completo $barridosLista/$MAX_BARRIDOS_LISTA en ${ESPERA_ENTRE_BARRIDOS_MS} ms")
+        val programado = backgroundHandler?.postDelayed({
+            if (!isCameraRunning) return@postDelayed
+            intentosOcupada = 0
+            enumerarYPriorizarCamaras()
+            openNextCameraInternal()
+        }, ESPERA_ENTRE_BARRIDOS_MS) ?: false
+
+        // Sin hilo de fondo no hay a donde programar nada: no se puede decir que
+        // quede un reintento en marcha.
+        if (!programado) barridosLista--
+        return programado
+    }
+
+    /**
+     * Se agotaron los reintentos. Deja [isCameraRunning] en false a proposito:
+     * es lo que permite que un startCamera() posterior -- al volver de la
+     * teleconsulta, por ejemplo -- vuelva a enumerar en vez de salir por su
+     * guardia de la primera linea.
+     */
+    private fun rendirse(motivo: String) {
+        Log.e(TAG, "❌ Sin cámara: $motivo. Se libera el estado para poder reintentar más tarde.")
+        isCameraRunning = false
     }
 
     /**
@@ -554,7 +631,6 @@ class Camera2Helper(
      */
     fun stopCamera() {
         isCameraRunning = false
-        synchronized(ACTIVAS) { ACTIVAS.remove(this) }
         try {
             // Cancelar cualquier reintento pendiente antes de soltar el hilo.
             backgroundHandler?.removeCallbacksAndMessages(null)
@@ -564,12 +640,48 @@ class Camera2Helper(
             cameraDevice = null
             imageReader?.close()
             imageReader = null
-            stopBackgroundThread()
             recycleReusableBitmaps()
+
+            if (aperturaEnVuelo) {
+                // Hay una apertura pedida y sin responder. El callback llega por
+                // [backgroundHandler], y onOpened ya sabe cerrar el dispositivo
+                // cuando isCameraRunning es false -- pero solo puede hacerlo si
+                // el looper sigue vivo. Matarlo ahora descarta ese callback y
+                // deja la camara abierta hasta que muera el proceso, que es
+                // justo lo que impide al navegador verla.
+                Log.w(TAG, "📸 Apertura en vuelo al detener: el hilo sigue ${ESPERA_APERTURA_EN_VUELO_MS} ms para poder cerrarla")
+                backgroundHandler?.postDelayed({ soltarHiloYRegistro() }, ESPERA_APERTURA_EN_VUELO_MS)
+            } else {
+                soltarHiloYRegistro()
+            }
+
             Log.d(TAG, "🛑 Cámara $activeCameraId detenida")
         } catch (e: Exception) {
             Log.e(TAG, "Error cerrando cámara: ${e.message}")
+            runCatching { soltarHiloYRegistro() }
         }
+    }
+
+    /**
+     * Ultimo paso del cierre: suelta el hilo de fondo y se da de baja del
+     * registro de instancias con camara.
+     *
+     * La baja de [ACTIVAS] se hace AQUI y no al principio de stopCamera porque
+     * mientras quede algo que cerrar este helper tiene que seguir siendo
+     * alcanzable desde [cerrarTodas]; si se diera de baja antes, un dispositivo
+     * abierto a destiempo quedaria fuera del alcance de todos.
+     */
+    private fun soltarHiloYRegistro() {
+        runCatching {
+            if (cameraDevice != null) {
+                Log.w(TAG, "📸 Cerrando un dispositivo que seguia abierto al soltar el hilo")
+                cameraDevice?.close()
+                cameraDevice = null
+            }
+        }
+        aperturaEnVuelo = false
+        stopBackgroundThread()
+        synchronized(ACTIVAS) { ACTIVAS.remove(this) }
     }
 
     private fun startBackgroundThread() {
@@ -580,9 +692,13 @@ class Camera2Helper(
     }
 
     private fun stopBackgroundThread() {
-        backgroundThread?.quitSafely()
+        val hilo = backgroundThread
+        hilo?.quitSafely()
         try {
-            backgroundThread?.join()
+            // join() solo desde fuera: [soltarHiloYRegistro] puede venir de una
+            // tarea que corre en este mismo hilo, y unirse a uno mismo es un
+            // bloqueo permanente.
+            if (hilo != null && Thread.currentThread() !== hilo) hilo.join()
             backgroundThread = null
             backgroundHandler = null
         } catch (e: Exception) {
