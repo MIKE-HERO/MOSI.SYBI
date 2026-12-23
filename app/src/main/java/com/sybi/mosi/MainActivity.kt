@@ -10,6 +10,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -57,6 +58,8 @@ class MainActivity : BaseActivity() {
     // Efectos de "pantalla viva" en reposo
     private lateinit var shineOverlay: ShineSweepView
     private lateinit var temporadaOverlay: TemporadaView
+    // Se guarda a proposito: SharedPreferences referencia al oyente en debil.
+    private var oyenteTemporada: SharedPreferences.OnSharedPreferenceChangeListener? = null
     private lateinit var imgLogo: ImageView
     private lateinit var rootLayout: View
     private lateinit var settingsSurface: View
@@ -670,6 +673,16 @@ class MainActivity : BaseActivity() {
         // y este es el momento en que se nota.
         temporadaOverlay.aplicar(Temporada.actual(this))
         temporadaOverlay.iniciar()
+        // Y de aqui en adelante se entera sola. El sondeo puede cambiar la
+        // temporada con esta pantalla ya a la vista, y en una cabina en reposo
+        // nadie va a tocar nada para forzar otra vuelta a primer plano.
+        if (oyenteTemporada == null) {
+            oyenteTemporada = Temporada.observar(this) { nueva ->
+                // post: no se da por hecho en que hilo avisan las preferencias,
+                // y a una vista solo se la toca desde el principal.
+                temporadaOverlay.post { temporadaOverlay.aplicar(nueva) }
+            }
+        }
         startBreathingEffect()
         updateLanguageButtonVisibility()
 
@@ -753,6 +766,10 @@ class MainActivity : BaseActivity() {
         actualizacionHandler.removeCallbacks(actualizacionRunnable)
         stopHeartbeatLoop()
         shineOverlay.stopSweeping()
+        oyenteTemporada?.let {
+            Temporada.dejarDeObservar(this, it)
+            oyenteTemporada = null
+        }
         temporadaOverlay.detener()
         stopBreathingEffect()
         isLaunchingLogin = true

@@ -1,6 +1,7 @@
 package com.sybi.mosi
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.Color
 
 /**
@@ -88,6 +89,41 @@ enum class Temporada(
         }
 
         /** La temporada puesta ahora mismo en esta cabina. */
+        /**
+         * Avisa cuando la temporada cambia, con la pantalla ya a la vista.
+         *
+         * Sin esto el adorno NO entraba hasta la siguiente vuelta a primer
+         * plano: el sondeo escribe en las preferencias, pero nadie se lo dice
+         * a la vista que ya esta pintando. En una cabina en reposo eso
+         * significa que no entra nunca, porque nadie la toca.
+         *
+         * El oyente devuelto hay que GUARDARLO en un campo: SharedPreferences
+         * lo referencia en debil, y uno suelto deja de avisar en cuanto pasa
+         * el recolector, sin ruido ni rastro.
+         */
+        fun observar(
+            context: Context,
+            alCambiar: (Temporada) -> Unit
+        ): SharedPreferences.OnSharedPreferenceChangeListener {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val oyente = SharedPreferences.OnSharedPreferenceChangeListener { p, clave ->
+                // clave llega null cuando se vacian las preferencias de golpe.
+                if (clave == null || clave == PREF_TEMPORADA) {
+                    alCambiar(de(p.getString(PREF_TEMPORADA, null)))
+                }
+            }
+            prefs.registerOnSharedPreferenceChangeListener(oyente)
+            return oyente
+        }
+
+        fun dejarDeObservar(
+            context: Context,
+            oyente: SharedPreferences.OnSharedPreferenceChangeListener
+        ) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .unregisterOnSharedPreferenceChangeListener(oyente)
+        }
+
         fun actual(context: Context): Temporada =
             de(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_TEMPORADA, null))
 
