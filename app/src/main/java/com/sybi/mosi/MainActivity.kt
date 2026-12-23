@@ -58,6 +58,7 @@ class MainActivity : BaseActivity() {
     // Efectos de "pantalla viva" en reposo
     private lateinit var shineOverlay: ShineSweepView
     private lateinit var temporadaOverlay: TemporadaView
+    private var tinteTemporadaActivo = false
     // Se guarda a proposito: SharedPreferences referencia al oyente en debil.
     private var oyenteTemporada: SharedPreferences.OnSharedPreferenceChangeListener? = null
     private lateinit var imgLogo: ImageView
@@ -102,6 +103,12 @@ class MainActivity : BaseActivity() {
         private const val PERMISSION_REQUEST_CODE = 100
         // Intervalo entre latidos en la pantalla principal (en ms). Para 1 minuto, cambiar a 60_000L.
         private const val HEARTBEAT_INTERVAL_MS = 120_000L
+
+        // Fuerza del tinte de temporada, 0..255. Sobre el fondo blanco la
+        // mascara ya era el unico color de la pantalla; sobre los fondos de
+        // color hay una imagen debajo que no conviene emborronar.
+        private const val ALFA_TINTE_SOBRE_BLANCO = 110
+        private const val ALFA_TINTE_SOBRE_COLOR = 64
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -356,6 +363,10 @@ class MainActivity : BaseActivity() {
      */
     private fun updateBackgroundMask(backgroundKey: String?, themeColor: Int? = null) {
         if (!::backgroundColorMask.isInitialized) return
+        // Mientras hay temporada, el tinte lo manda ella. Sin esto, un cambio
+        // de tema o de fondo repintaria la mascara con el color de acento y
+        // borraria el tinte hasta el siguiente fotograma, con un parpadeo.
+        if (tinteTemporadaActivo) return
 
         if (backgroundKey == "blanco") {
             val colorToUse = themeColor ?: currentAccentColorInt
@@ -372,6 +383,38 @@ class MainActivity : BaseActivity() {
             // Sin máscara
             backgroundColorMask.setBackgroundColor(Color.TRANSPARENT)
         }
+    }
+
+    /**
+     * Pinta el tinte de la temporada sobre el fondo. El color viene opaco desde
+     * [TemporadaView]; aqui se decide con cuanta fuerza entra, que es lo que
+     * depende del fondo que tenga puesta esta cabina.
+     *
+     * Sobre el fondo blanco se puede cargar la mano, porque ahi la mascara ya
+     * era el unico color de la pantalla. Sobre los fondos de color hay que ir
+     * con tiento: son imagenes que ya traen el suyo, y un tinte fuerte las
+     * emborrona en vez de vestirlas.
+     *
+     * colorBase 0 = esta temporada no tinta: se devuelve la mascara a lo suyo.
+     */
+    private fun pintarTinteTemporada(colorBase: Int) {
+        if (!::backgroundColorMask.isInitialized) return
+
+        val bgKey = getSharedPreferences("AppPrefs", Context.MODE_PRIVATE)
+            .getString("MedicalBackground", "azul")
+
+        if (colorBase == 0) {
+            if (!tinteTemporadaActivo) return
+            tinteTemporadaActivo = false
+            updateBackgroundMask(bgKey, currentAccentColorInt)
+            return
+        }
+
+        tinteTemporadaActivo = true
+        val alfa = if (bgKey == "blanco") ALFA_TINTE_SOBRE_BLANCO else ALFA_TINTE_SOBRE_COLOR
+        backgroundColorMask.setBackgroundColor(
+            Color.argb(alfa, Color.red(colorBase), Color.green(colorBase), Color.blue(colorBase))
+        )
     }
 
     // ==========================================
@@ -671,8 +714,12 @@ class MainActivity : BaseActivity() {
         // Se relee en cada vuelta a primer plano, no solo al crear la pantalla:
         // el panel pudo cambiar la temporada mientras habia una medicion en curso,
         // y este es el momento en que se nota.
+        temporadaOverlay.alTintar = { color -> pintarTinteTemporada(color) }
         temporadaOverlay.aplicar(Temporada.actual(this))
         temporadaOverlay.iniciar()
+        // Por si cambiaron el fondo en Ajustes mientras esta pantalla no estaba
+        // delante: el tinte se recalcula con la fuerza que toca a ese fondo.
+        temporadaOverlay.reemitirTinte()
         // Y de aqui en adelante se entera sola. El sondeo puede cambiar la
         // temporada con esta pantalla ya a la vista, y en una cabina en reposo
         // nadie va a tocar nada para forzar otra vuelta a primer plano.

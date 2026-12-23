@@ -35,44 +35,65 @@ enum class Temporada(
     val caidaMin: Float,
     val caidaMax: Float,
     /** Cuantas particulas a la vez. Pocas a proposito: ver [TemporadaView]. */
-    val cuantas: Int
+    val cuantas: Int,
+    /**
+     * Los dos colores entre los que va y viene el tinte del fondo. OPACOS a
+     * proposito: aqui se dice QUE color, y quien lo pinta decide con cuanta
+     * fuerza, porque eso depende del fondo que tenga puesta la cabina.
+     *
+     * 0 en las dos significa "sin tinte": el fondo se queda como estaba.
+     */
+    val tinteA: Int,
+    val tinteB: Int
 ) {
-    NINGUNA("ninguna", intArrayOf(), Figura.COPO, 1f, 1f, 0),
+    NINGUNA("ninguna", intArrayOf(), Figura.COPO, 1f, 1f, 0, 0, 0),
 
     NAVIDAD(
         "navidad",
         intArrayOf(Color.WHITE, 0xFFE8F4FF.toInt(), 0xFFCFE6FF.toInt()),
-        Figura.COPO, 9f, 16f, 28
+        Figura.COPO, 9f, 16f, 28,
+        // rojo <-> verde
+        0xFFB3261E.toInt(), 0xFF1E7A3C.toInt()
     ),
 
     ANO_NUEVO(
         "ano_nuevo",
         intArrayOf(0xFFFFD369.toInt(), 0xFFFFF3C4.toInt(), 0xFFE0B341.toInt()),
-        Figura.DESTELLO, 5f, 10f, 24
+        Figura.DESTELLO, 5f, 10f, 24,
+        // dorado <-> azul de noche
+        0xFFC9961F.toInt(), 0xFF2E3A7B.toInt()
     ),
 
     DIA_MUERTOS(
         "dia_muertos",
         intArrayOf(0xFFFF8A00.toInt(), 0xFFFFB74D.toInt(), 0xFFD84315.toInt()),
-        Figura.PETALO, 6f, 11f, 24
+        Figura.PETALO, 6f, 11f, 24,
+        // morado <-> naranja
+        0xFF5B2A86.toInt(), 0xFFD2601A.toInt()
     ),
 
     PATRIO(
         "patrio",
         intArrayOf(0xFF006847.toInt(), Color.WHITE, 0xFFCE1126.toInt()),
-        Figura.CONFETI, 4f, 8f, 26
+        Figura.CONFETI, 4f, 8f, 26,
+        // verde <-> rojo de la bandera
+        0xFF006847.toInt(), 0xFFCE1126.toInt()
     ),
 
     SAN_VALENTIN(
         "san_valentin",
         intArrayOf(0xFFE8536F.toInt(), 0xFFFF93A8.toInt(), 0xFFFFD1DA.toInt()),
-        Figura.CORAZON, 7f, 13f, 20
+        Figura.CORAZON, 7f, 13f, 20,
+        // rojo <-> rosa
+        0xFFB3254A.toInt(), 0xFFE87DA0.toInt()
     ),
 
     PRIMAVERA(
         "primavera",
         intArrayOf(0xFFFFC2D4.toInt(), 0xFFFFE0EA.toInt(), 0xFFF7A8C0.toInt()),
-        Figura.PETALO, 7f, 13f, 22
+        Figura.PETALO, 7f, 13f, 22,
+        // rosa <-> verde tierno
+        0xFFE88AAE.toInt(), 0xFF5FA85F.toInt()
     );
 
     enum class Figura { COPO, PETALO, CONFETI, CORAZON, DESTELLO }
