@@ -3,6 +3,7 @@ package com.sybi.mosi
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.util.AttributeSet
@@ -48,6 +49,9 @@ class TemporadaView @JvmOverloads constructor(
     /** Tope duro. Aunque una temporada pida mas, de aqui no pasa. */
     private val maximo = 32
 
+    /** Ida y vuelta completa del tinte, en segundos. Lento a proposito. */
+    private val periodoTinte = 18f
+
     // Estado de cada particula, en arreglos paralelos para no reservar objetos.
     private val x = FloatArray(maximo)
     private val y = FloatArray(maximo)          // 0..1 del alto, para no depender del tamano
@@ -60,6 +64,19 @@ class TemporadaView @JvmOverloads constructor(
 
     private var activas = 0
     private var temporada = Temporada.NINGUNA
+
+    /**
+     * Avisa del color de tinte que toca al fondo, OPACO. 0 significa "esta
+     * temporada no tinta nada: haz lo de siempre".
+     *
+     * Aqui no se pinta el fondo: esta vista no sabe que imagen hay debajo ni
+     * cuanto tinte aguanta. Solo dice el color; la fuerza la pone quien lo
+     * recibe.
+     */
+    var alTintar: ((Int) -> Unit)? = null
+
+    private var faseTinte = 0f
+    private var ultimoTinte = Int.MIN_VALUE
 
     private val pincel = Paint(Paint.ANTI_ALIAS_FLAG)
     private val corazon = Path()
@@ -86,6 +103,12 @@ class TemporadaView @JvmOverloads constructor(
         for (i in 0 until activas) sembrar(i, desdeArriba = false)
         visibility = if (activas == 0) GONE else VISIBLE
         if (activas == 0) detener() else if (isAttachedToWindow) iniciar()
+        // Sin esto el tinte nuevo no se veria hasta el siguiente fotograma del
+        // animador, y si la temporada es NINGUNA no habria animador que lo
+        // devolviera a su sitio.
+        faseTinte = 0f
+        ultimoTinte = Int.MIN_VALUE
+        emitirTinte()
         invalidate()
     }
 
@@ -140,7 +163,51 @@ class TemporadaView @JvmOverloads constructor(
             giro[i] += dt * 40f
             if (y[i] > 1.1f) sembrar(i, desdeArriba = true)
         }
+        faseTinte += dt
+        if (faseTinte >= periodoTinte) faseTinte -= periodoTinte
+        emitirTinte()
+
         postInvalidateOnAnimation()
+    }
+
+    /**
+     * Mezcla los dos colores de la temporada con una curva de coseno: entra y
+     * sale sin tirones, y no hay un instante en que el color "salte" al
+     * reiniciarse el ciclo.
+     *
+     * Solo avisa cuando el color cambia de verdad. Un tinte lento repite el
+     * mismo entero muchos fotogramas seguidos, y repintar el fondo entero para
+     * dejarlo igual no es gratis en una tablet de 2017.
+     */
+    private fun emitirTinte() {
+        val t = temporada
+        val color = if (t.tinteA == 0 && t.tinteB == 0) {
+            0
+        } else {
+            val f = (1f - cos(faseTinte / periodoTinte * 2f * Math.PI.toFloat())) / 2f
+            Color.rgb(
+                mezclar(Color.red(t.tinteA), Color.red(t.tinteB), f),
+                mezclar(Color.green(t.tinteA), Color.green(t.tinteB), f),
+                mezclar(Color.blue(t.tinteA), Color.blue(t.tinteB), f)
+            )
+        }
+        if (color == ultimoTinte) return
+        ultimoTinte = color
+        alTintar?.invoke(color)
+    }
+
+    private fun mezclar(a: Int, b: Int, f: Float): Int = (a + (b - a) * f).toInt()
+
+    /**
+     * Repite el aviso del tinte aunque el color no haya cambiado.
+     *
+     * Hace falta al volver a primer plano: puede que entretanto hayan cambiado
+     * el fondo de la cabina en Ajustes, y quien pinta el tinte decide la fuerza
+     * segun ese fondo. Sin repetir el aviso se quedaria la de antes.
+     */
+    fun reemitirTinte() {
+        ultimoTinte = Int.MIN_VALUE
+        emitirTinte()
     }
 
     /** Coloca una particula. Al arrancar se reparten por toda la pantalla; luego nacen arriba. */
