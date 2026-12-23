@@ -108,9 +108,12 @@ data class MosiSondeo(
     val tarea: MosiTarea? = null,
     /**
      * Temporada visual que el panel eligio para ESTA cabina: el adorno de la
-     * pantalla de inicio. Declarativa como [logoInicio] y por lo mismo -- viene
-     * en cada vuelta, asi que tanto lo enciende como lo apaga. null es sin
-     * adorno, y es tambien lo que llega de un panel que aun no tiene la columna.
+     * pantalla de inicio. Declarativa como [logoInicio] -- viene en cada vuelta,
+     * asi que tanto lo enciende como lo apaga.
+     *
+     * null NO es "sin adorno": es "el panel no supo decirlo" (version vieja del
+     * servidor, falta la columna, la base tropezo). Ante eso la cabina se queda
+     * con lo que tiene guardado. Para apagarlo, el panel manda "ninguna".
      */
     val temporada: String? = null
 )

@@ -94,10 +94,21 @@ enum class Temporada(
         /**
          * Guarda lo que mando el panel.
          *
+         * **Quien manda es esta memoria, no la red.** El latido solo avisa de los
+         * cambios: la pantalla pinta siempre lo que hay guardado aqui, sin
+         * consultar nada, asi que un corte de internet no quita el adorno.
+         *
+         * Por eso `clave == null` NO apaga nada. En el panel, null significa "no
+         * lo se" -- falta la columna, o la base tropezo -- y apagar el adorno de
+         * todo el parque por un hipo de base de datos seria el peor desenlace
+         * posible para un adorno. Apagarlo de verdad se pide con "ninguna", que
+         * es una decision de alguien y si se obedece.
+         *
          * @return true solo si cambio respecto a lo que habia, para no rehacer
          *   nada en los casi 3,000 latidos diarios que no traen novedad.
          */
         fun guardar(context: Context, clave: String?): Boolean {
+            if (clave == null) return false
             val nueva = de(clave)
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             if (nueva == de(prefs.getString(PREF_TEMPORADA, null))) return false
