@@ -46,8 +46,8 @@ enum class Temporada(
     val caidaMax: Float,
     /**
      * CAIDA y DERIVA: cuantas particulas a la vez.
-     * PIROTECNIA: cuantas PAREJAS de cohetes a la vez, que es otra escala --
-     * cada pareja son dos estelas y veinte chispas.
+     * PIROTECNIA: cuantos cohetes puede haber en el aire a la vez. Salen en
+     * tandas de dos o tres cada 5-10 s, no de forma continua.
      *
      * Pocas a proposito en los dos casos: ver [TemporadaView].
      */
@@ -74,16 +74,23 @@ enum class Temporada(
     ),
 
     /*
-     * 2026-12-28: eran destellos sueltos. Ahora pirotecnia -- dos cohetes que
-     * suben, se encuentran y estallan en chispas blancas y doradas.
+     * Pirotecnia de verbena: seis tonos entre amarillo, blanco, rojo, azul y
+     * magenta, y cada chispa toma el suyo. El naranja esta ahi para que el salto
+     * de amarillo a rojo no quede partido.
      *
-     * Cuatro parejas a la vez, escalonadas, para que nunca haya un hueco largo
-     * sin nada en pantalla ni todo estalle a la vez.
+     * Los numeros (1.3-1.9 s de subida, 3 cohetes) los lleva [TemporadaView].
      */
     ANO_NUEVO(
         "ano_nuevo",
-        intArrayOf(Color.WHITE, 0xFFD4AF37.toInt(), 0xFFFFE066.toInt()),
-        Motor.PIROTECNIA, Figura.COPO, 1.7f, 2.5f, 4,
+        intArrayOf(
+            Color.WHITE,
+            0xFFFFE050.toInt(),   // amarillo
+            0xFFFF922A.toInt(),   // naranja
+            0xFFE83A3A.toInt(),   // rojo
+            0xFF4A82F6.toInt(),   // azul
+            0xFFD64AD6.toInt()    // magenta
+        ),
+        Motor.PIROTECNIA, Figura.COPO, 1.3f, 1.9f, 3,
         // dorado <-> amarillo calido
         0xFFD4AF37.toInt(), 0xFFF2C94C.toInt()
     ),
@@ -108,7 +115,7 @@ enum class Temporada(
     SAN_VALENTIN(
         "san_valentin",
         intArrayOf(0xFFE8536F.toInt(), 0xFFFF93A8.toInt(), 0xFFFFD1DA.toInt()),
-        Motor.PIROTECNIA, Figura.CORAZON, 1.7f, 2.5f, 4,
+        Motor.PIROTECNIA, Figura.CORAZON, 1.3f, 1.9f, 3,
         // rojo <-> rosa
         0xFFB3254A.toInt(), 0xFFE87DA0.toInt()
     ),
@@ -117,7 +124,7 @@ enum class Temporada(
     PRIMAVERA(
         "primavera",
         intArrayOf(Color.WHITE, 0xFF5FA85F.toInt(), 0xFFA8E0A8.toInt()),
-        Motor.PIROTECNIA, Figura.PETALO, 1.7f, 2.5f, 4,
+        Motor.PIROTECNIA, Figura.PETALO, 1.3f, 1.9f, 3,
         // verde tierno <-> blanco verdoso
         0xFF5FA85F.toInt(), 0xFFD8F0D8.toInt()
     ),
