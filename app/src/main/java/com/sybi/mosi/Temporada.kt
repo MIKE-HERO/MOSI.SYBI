@@ -56,12 +56,21 @@ enum class Temporada(
         0xFFB3261E.toInt(), 0xFF1E7A3C.toInt()
     ),
 
+    /*
+     * 2026-12-28: eran destellos sobre azul de noche. Ahora campanitas, y la
+     * paleta entera en blanco, amarillo y dorado, que es lo que se pidio para
+     * el ano nuevo.
+     *
+     * Son MENOS que las demas (16 contra 20-28) y caen mas despacio a
+     * proposito: una campana es una silueta reconocible, no una mota. Muchas y
+     * rapidas se leen como ruido; pocas y lentas, como un adorno.
+     */
     ANO_NUEVO(
         "ano_nuevo",
-        intArrayOf(0xFFFFD369.toInt(), 0xFFFFF3C4.toInt(), 0xFFE0B341.toInt()),
-        Figura.DESTELLO, 5f, 10f, 24,
-        // dorado <-> azul de noche
-        0xFFC9961F.toInt(), 0xFF2E3A7B.toInt()
+        intArrayOf(Color.WHITE, 0xFFFFE066.toInt(), 0xFFD4AF37.toInt()),
+        Figura.CAMPANA, 8f, 15f, 16,
+        // dorado <-> amarillo calido
+        0xFFD4AF37.toInt(), 0xFFF2C94C.toInt()
     ),
 
     DIA_MUERTOS(
@@ -96,7 +105,7 @@ enum class Temporada(
         0xFFE88AAE.toInt(), 0xFF5FA85F.toInt()
     );
 
-    enum class Figura { COPO, PETALO, CONFETI, CORAZON, DESTELLO }
+    enum class Figura { COPO, PETALO, CONFETI, CORAZON, DESTELLO, CAMPANA }
 
     companion object {
 

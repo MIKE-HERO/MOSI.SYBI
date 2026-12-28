@@ -80,6 +80,7 @@ class TemporadaView @JvmOverloads constructor(
 
     private val pincel = Paint(Paint.ANTI_ALIAS_FLAG)
     private val corazon = Path()
+    private val campana = Path()
     private var animador: ValueAnimator? = null
     private var ultimoNanos = 0L
     private val azar = Random(System.nanoTime())
@@ -90,6 +91,7 @@ class TemporadaView @JvmOverloads constructor(
         isFocusable = false
         setWillNotDraw(false)
         construirCorazon()
+        construirCampana()
     }
 
     /**
@@ -253,6 +255,7 @@ class TemporadaView @JvmOverloads constructor(
                 Temporada.Figura.CONFETI -> dibujarConfeti(canvas, cx, cy, r, giro[i])
                 Temporada.Figura.CORAZON -> dibujarCorazon(canvas, cx, cy, r, giro[i])
                 Temporada.Figura.DESTELLO -> dibujarDestello(canvas, cx, cy, r, fase[i])
+                Temporada.Figura.CAMPANA -> dibujarCampana(canvas, cx, cy, r, fase[i])
             }
         }
     }
@@ -314,6 +317,28 @@ class TemporadaView @JvmOverloads constructor(
         pincel.alpha = alphaPrevio
     }
 
+    /**
+     * La campana repica: se inclina a un lado y a otro en vez de girar entera.
+     *
+     * El giro va sobre el ASA, no sobre el centro, que es lo que la hace parecer
+     * colgada. Con el pivote en el centro el balanceo se lee como un tambaleo y
+     * la silueta deja de leerse como campana.
+     *
+     * Reusa la fase que ya mueve el vaiven horizontal, asi que no cuesta ni un
+     * dato mas por particula.
+     */
+    private fun dibujarCampana(canvas: Canvas, cx: Float, cy: Float, r: Float, fase: Float) {
+        pincel.style = Paint.Style.FILL
+        val inclina = sin(fase.toDouble() * 1.6).toFloat() * 16f
+        canvas.save()
+        // El asa esta en -0.70 del alto; ahi va el eje del repique.
+        canvas.rotate(inclina, cx, cy - r * 0.70f)
+        canvas.translate(cx, cy)
+        canvas.scale(r, r)
+        canvas.drawPath(campana, pincel)
+        canvas.restore()
+    }
+
     /** El corazon se arma una vez a tamano 1 y se escala al dibujar. */
     private fun construirCorazon() {
         corazon.reset()
@@ -321,5 +346,34 @@ class TemporadaView @JvmOverloads constructor(
         corazon.cubicTo(-1.1f, -0.3f, -0.55f, -1.0f, 0f, -0.35f)
         corazon.cubicTo(0.55f, -1.0f, 1.1f, -0.3f, 0f, 0.45f)
         corazon.close()
+    }
+
+    /**
+     * La campana, igual que el corazon: a tamano 1 y una sola vez.
+     *
+     * Tres piezas en el mismo Path para que sea un unico drawPath por
+     * particula: el asa, el cuerpo y el badajo. El labio de abajo lleva una
+     * curva suave en vez de cerrar en recto -- es lo unico que separa una
+     * campana de un cono, y a 20 px se nota.
+     */
+    private fun construirCampana() {
+        campana.reset()
+        // Hombro izquierdo: estrecho arriba, abriendose al bajar. Esa cintura es
+        // lo que separa una campana de una cupula.
+        campana.moveTo(-0.20f, -0.52f)
+        campana.cubicTo(-0.44f, -0.36f, -0.58f, -0.02f, -0.60f, 0.26f)
+        // Reborde: se ensancha CAYENDO. Al sacarlo en diagonal salian dos alas
+        // picudas en los extremos y la silueta dejaba de leerse.
+        campana.quadTo(-0.74f, 0.34f, -0.76f, 0.46f)
+        // Boca: casi recta, apenas vencida en el centro.
+        campana.quadTo(0f, 0.54f, 0.76f, 0.46f)
+        campana.quadTo(0.74f, 0.34f, 0.60f, 0.26f)
+        campana.cubicTo(0.58f, -0.02f, 0.44f, -0.36f, 0.20f, -0.52f)
+        // Corona.
+        campana.cubicTo(0.11f, -0.61f, -0.11f, -0.61f, -0.20f, -0.52f)
+        campana.close()
+        // Asa y badajo, en el mismo Path para que sea un unico drawPath.
+        campana.addCircle(0f, -0.70f, 0.12f, Path.Direction.CW)
+        campana.addCircle(0f, 0.62f, 0.14f, Path.Direction.CW)
     }
 }
