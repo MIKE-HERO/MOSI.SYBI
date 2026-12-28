@@ -78,24 +78,27 @@ class TemporadaView @JvmOverloads constructor(
      * saliendose de la pantalla sin estallar nunca. Asi el encuentro es seguro
      * por construccion.
      */
-    private val maxParejas = 4
-    private val chispasPorPareja = 20
+    private val maxCohetes = 3
+    private val chispasPorCohete = 36
 
-    private val parEx = FloatArray(maxParejas)      // donde se encuentran, 0..1
-    private val parEy = FloatArray(maxParejas)
-    private val parSep = FloatArray(maxParejas)     // cuanto se separan al salir
-    private val parT = FloatArray(maxParejas)       // 0..1 del viaje; negativo = aun no sale
-    private val parDur = FloatArray(maxParejas)
-    private val parEstalla = BooleanArray(maxParejas)
-    private val parColA = IntArray(maxParejas)
-    private val parColB = IntArray(maxParejas)
+    private val cohVivo = BooleanArray(maxCohetes)
+    private val cohOx = FloatArray(maxCohetes)      // por donde sale, abajo
+    private val cohEx = FloatArray(maxCohetes)      // donde estalla
+    private val cohEy = FloatArray(maxCohetes)
+    private val cohT = FloatArray(maxCohetes)       // 0..1 de la subida; negativo = aun no sale
+    private val cohDur = FloatArray(maxCohetes)
+    private val cohEstalla = BooleanArray(maxCohetes)
+    private val cohCol = IntArray(maxCohetes)
 
-    private val chAng = FloatArray(maxParejas * chispasPorPareja)
-    private val chVel = FloatArray(maxParejas * chispasPorPareja)   // radio maximo, en fraccion del ALTO
-    private val chT = FloatArray(maxParejas * chispasPorPareja)
-    private val chVida = FloatArray(maxParejas * chispasPorPareja)
-    private val chTam = FloatArray(maxParejas * chispasPorPareja)
-    private val chCol = IntArray(maxParejas * chispasPorPareja)
+    private val chAng = FloatArray(maxCohetes * chispasPorCohete)
+    private val chVel = FloatArray(maxCohetes * chispasPorCohete)   // radio maximo, en fraccion del ALTO
+    private val chT = FloatArray(maxCohetes * chispasPorCohete)
+    private val chVida = FloatArray(maxCohetes * chispasPorCohete)
+    private val chTam = FloatArray(maxCohetes * chispasPorCohete)
+    private val chCol = IntArray(maxCohetes * chispasPorCohete)
+
+    /** Lo que falta para la proxima tanda, en segundos. */
+    private var esperaTanda = 0f
 
     /**
      * Avisa del color de tinte que toca al fondo, OPACO. 0 significa "esta
@@ -133,13 +136,13 @@ class TemporadaView @JvmOverloads constructor(
         temporada = nueva
         activas = when {
             nueva == Temporada.NINGUNA -> 0
-            nueva.motor == Temporada.Motor.PIROTECNIA -> minOf(nueva.cuantas, maxParejas)
+            nueva.motor == Temporada.Motor.PIROTECNIA -> minOf(nueva.cuantas, maxCohetes)
             else -> minOf(nueva.cuantas, maximo)
         }
         if (nueva.motor == Temporada.Motor.PIROTECNIA) {
-            // Escalonadas: sin esto las cuatro parejas saldrian a la vez y la
-            // pantalla alternaria entre vacia y saturada.
-            for (i in 0 until activas) sembrarPareja(i, -0.55f * i)
+            for (i in 0 until maxCohetes) { cohVivo[i] = false; cohEstalla[i] = false }
+            // La primera tanda sale enseguida; las siguientes guardan su espera.
+            esperaTanda = 0.4f
         } else {
             for (i in 0 until activas) sembrar(i, desdeArriba = false)
         }
@@ -424,89 +427,112 @@ class TemporadaView @JvmOverloads constructor(
 
     /* ===== PIROTECNIA ======================================================= */
 
-    /** Coloca una pareja de cohetes. [retardo] negativo la hace esperar su turno. */
-    private fun sembrarPareja(i: Int, retardo: Float) {
+    /**
+     * Lanza un cohete desde abajo. [banda] de [deCuantos] reparte el ancho de la
+     * pantalla entre los de la misma tanda: sin eso los tres estallan apinados y
+     * se leen como un solo revoltijo, no como tres fuegos. Visto en el render.
+     */
+    private fun lanzarCohete(i: Int, banda: Int, deCuantos: Int, retardo: Float) {
         val t = temporada
         if (t.colores.isEmpty()) return
-        parEx[i] = 0.18f + azar.nextFloat() * 0.64f
-        parEy[i] = 0.16f + azar.nextFloat() * 0.22f
-        parSep[i] = 0.20f + azar.nextFloat() * 0.18f
-        parDur[i] = t.caidaMin + azar.nextFloat() * (t.caidaMax - t.caidaMin)
-        parT[i] = retardo
-        parEstalla[i] = false
-        parColA[i] = t.colores[azar.nextInt(t.colores.size)]
-        parColB[i] = t.colores[azar.nextInt(t.colores.size)]
+        val ancho = 0.76f / deCuantos.coerceAtLeast(1)
+        cohEx[i] = 0.12f + ancho * banda + azar.nextFloat() * ancho
+        cohOx[i] = cohEx[i] - (azar.nextFloat() - 0.5f) * 0.18f   // sube casi recto
+        // Alturas alternas. Si todos estallan a la misma, parecen una fila.
+        cohEy[i] = if (banda % 2 == 0) 0.12f + azar.nextFloat() * 0.12f
+                   else 0.28f + azar.nextFloat() * 0.16f
+        cohDur[i] = t.caidaMin + azar.nextFloat() * (t.caidaMax - t.caidaMin)
+        cohT[i] = -retardo
+        cohVivo[i] = true
+        cohEstalla[i] = false
+        cohCol[i] = t.colores[azar.nextInt(t.colores.size)]
     }
 
-    /** Enciende las veinte chispas de una pareja que acaba de llegar al encuentro. */
+    /** Enciende las chispas de un cohete que acaba de llegar a su altura. */
     private fun estallar(i: Int) {
         val t = temporada
         if (t.colores.isEmpty()) return
-        parEstalla[i] = true
-        val desde = i * chispasPorPareja
-        for (k in 0 until chispasPorPareja) {
+        cohEstalla[i] = true
+        val desde = i * chispasPorCohete
+        for (k in 0 until chispasPorCohete) {
             val j = desde + k
             // Angulo repartido PERO con ruido, y sobre todo velocidades muy
             // distintas: un reparto limpio se ve como un anillo de puntos, no
             // como una explosion.
-            chAng[j] = (k.toFloat() / chispasPorPareja) * 6.2832f + (azar.nextFloat() - 0.5f) * 0.6f
-            chVel[j] = 0.05f + azar.nextFloat() * 0.25f
+            chAng[j] = (k.toFloat() / chispasPorCohete) * 6.2832f + (azar.nextFloat() - 0.5f) * 0.45f
+            chVel[j] = 0.04f + azar.nextFloat() * 0.20f
             chT[j] = 0f
-            chVida[j] = 1.1f + azar.nextFloat() * 1.1f
-            chTam[j] = 0.5f + azar.nextFloat() * 0.8f
+            chVida[j] = 1.0f + azar.nextFloat()
+            // Mas pequenas que antes y muchas mas: lo que se pidio.
+            chTam[j] = 0.30f + azar.nextFloat() * 0.42f
             chCol[j] = t.colores[azar.nextInt(t.colores.size)]
         }
     }
 
     private fun avanzarPirotecnia(dt: Float) {
+        // Tandas: dos o tres cohetes juntos, y despues pantalla en calma. El
+        // silencio entre tandas es parte del efecto; sin el no se distingue una
+        // tanda de la siguiente.
+        esperaTanda -= dt
+        if (esperaTanda <= 0f) {
+            val cuantos = (2 + azar.nextInt(2)).coerceAtMost(activas)
+            var banda = 0
+            for (i in 0 until activas) {
+                if (banda >= cuantos) break
+                if (cohVivo[i]) continue
+                lanzarCohete(i, banda, cuantos, azar.nextFloat() * 0.45f)
+                banda++
+            }
+            esperaTanda = 5f + azar.nextFloat() * 5f
+        }
+
         for (i in 0 until activas) {
-            if (!parEstalla[i]) {
-                parT[i] += dt / parDur[i]
-                if (parT[i] >= 1f) estallar(i)
+            if (!cohVivo[i]) continue
+            if (!cohEstalla[i]) {
+                cohT[i] += dt / cohDur[i]
+                if (cohT[i] >= 1f) estallar(i)
                 continue
             }
             var viva = false
-            val desde = i * chispasPorPareja
-            for (k in 0 until chispasPorPareja) {
+            val desde = i * chispasPorCohete
+            for (k in 0 until chispasPorCohete) {
                 val j = desde + k
                 if (chT[j] >= 1f) continue
                 chT[j] += dt / chVida[j]
                 if (chT[j] < 1f) viva = true
             }
-            // Se apago la ultima chispa: otra pareja, en otro sitio.
-            if (!viva) sembrarPareja(i, -azar.nextFloat() * 0.8f)
+            // Se apago la ultima chispa: el cohete queda libre para la proxima tanda.
+            if (!viva) cohVivo[i] = false
         }
     }
 
     private fun dibujarPirotecnia(canvas: Canvas, an: Float, al: Float, base: Float) {
         for (i in 0 until activas) {
-            if (!parEstalla[i]) {
-                if (parT[i] < 0f) continue          // aun no le toca salir
-                // Frena al llegar: el cohete se agota justo en el encuentro.
-                val e = 1f - (1f - parT[i]) * (1f - parT[i])
-                val largo = al * 0.17f * (0.35f + 0.65f * (1f - parT[i]))
+            if (!cohVivo[i]) continue
+
+            if (!cohEstalla[i]) {
+                if (cohT[i] < 0f) continue          // aun no le toca salir
+                // Frena al subir: el cohete se agota justo donde estalla.
+                val e = 1f - (1f - cohT[i]) * (1f - cohT[i])
+                val cx = (cohOx[i] + (cohEx[i] - cohOx[i]) * e) * an
+                val cy = (1.06f + (cohEy[i] - 1.06f) * e) * al
+                // La estela apunta a donde viene, no a donde va.
+                val dx = (cohEx[i] - cohOx[i]) * an
+                val dy = (cohEy[i] - 1.06f) * al
+                val n = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
+                val largo = al * 0.15f * (0.35f + 0.65f * (1f - cohT[i]))
                 pincel.style = Paint.Style.STROKE
-                pincel.strokeWidth = (base * 0.95f).coerceAtLeast(2f)
+                pincel.strokeWidth = (base * 0.8f).coerceAtLeast(2f)
+                pincel.color = cohCol[i]
                 pincel.alpha = 215
-                for (lado in 0..1) {
-                    val ox = if (lado == 0) parEx[i] - parSep[i] else parEx[i] + parSep[i]
-                    val cx = (ox + (parEx[i] - ox) * e) * an
-                    val cy = (1.08f + (parEy[i] - 1.08f) * e) * al
-                    // La estela apunta a donde viene, no a donde va.
-                    val dx = (parEx[i] - ox) * an
-                    val dy = (parEy[i] - 1.08f) * al
-                    val n = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
-                    pincel.color = if (lado == 0) parColA[i] else parColB[i]
-                    pincel.alpha = 215
-                    canvas.drawLine(cx - dx / n * largo, cy - dy / n * largo, cx, cy, pincel)
-                }
+                canvas.drawLine(cx - dx / n * largo, cy - dy / n * largo, cx, cy, pincel)
                 pincel.style = Paint.Style.FILL
                 continue
             }
 
-            val desde = i * chispasPorPareja
+            val desde = i * chispasPorCohete
             pincel.style = Paint.Style.FILL
-            for (k in 0 until chispasPorPareja) {
+            for (k in 0 until chispasPorCohete) {
                 val j = desde + k
                 if (chT[j] >= 1f) continue
                 // Sale rapido y se frena; y cae, porque una chispa pesa.
@@ -514,14 +540,14 @@ class TemporadaView @JvmOverloads constructor(
                 // El radio va en PIXELES y no en fraccion de cada eje: si no, la
                 // explosion sale ovalada en una pantalla que no es cuadrada.
                 val radio = chVel[j] * al * avance
-                val cx = parEx[i] * an + cos(chAng[j].toDouble()).toFloat() * radio
-                val cy = parEy[i] * al + sin(chAng[j].toDouble()).toFloat() * radio +
-                        0.17f * al * chT[j] * chT[j]
+                val cx = cohEx[i] * an + cos(chAng[j].toDouble()).toFloat() * radio
+                val cy = cohEy[i] * al + sin(chAng[j].toDouble()).toFloat() * radio +
+                        0.18f * al * chT[j] * chT[j]
                 if (cy > al * 1.15f) continue
                 pincel.color = chCol[j]
                 // Se apaga al final en vez de desaparecer de golpe.
                 pincel.alpha = (215f * (1f - chT[j] * chT[j])).toInt().coerceIn(0, 255)
-                canvas.drawCircle(cx, cy, base * chTam[j] * (1f - 0.45f * chT[j]), pincel)
+                canvas.drawCircle(cx, cy, base * chTam[j] * (1f - 0.4f * chT[j]), pincel)
             }
         }
     }
