@@ -26,15 +26,31 @@ enum class Temporada(
     val clave: String,
     /** Colores de las figuras; se reparten al azar entre las particulas. */
     val colores: IntArray,
-    /** Que figura se dibuja. El motor es el mismo para todas: cosas que caen. */
+    /**
+     * Como se mueve lo que se pinta. Ya no hay un unico motor:
+     *
+     *  - [Motor.CAIDA]      cosas que caen de arriba abajo, con vaiven.
+     *  - [Motor.DERIVA]     cosas que cruzan de lado, como las hojas de otono.
+     *  - [Motor.PIROTECNIA] dos cohetes que suben, se encuentran y estallan.
+     */
+    val motor: Motor,
+    /** Que figura se dibuja. [Motor.PIROTECNIA] no la usa: pinta estelas y chispas. */
     val figura: Figura,
     /**
-     * Cuanto tarda una particula en cruzar la pantalla, en segundos. Mas alto es
-     * mas lento: la nieve cae despacio, el confeti no.
+     * CAIDA y DERIVA: cuanto tarda una particula en cruzar la pantalla, en
+     * segundos. Mas alto es mas lento: la nieve cae despacio, el confeti no.
+     *
+     * PIROTECNIA: cuanto tardan los cohetes en subir hasta encontrarse.
      */
     val caidaMin: Float,
     val caidaMax: Float,
-    /** Cuantas particulas a la vez. Pocas a proposito: ver [TemporadaView]. */
+    /**
+     * CAIDA y DERIVA: cuantas particulas a la vez.
+     * PIROTECNIA: cuantas PAREJAS de cohetes a la vez, que es otra escala --
+     * cada pareja son dos estelas y veinte chispas.
+     *
+     * Pocas a proposito en los dos casos: ver [TemporadaView].
+     */
     val cuantas: Int,
     /**
      * Los dos colores entre los que va y viene el tinte del fondo. OPACOS a
@@ -46,28 +62,36 @@ enum class Temporada(
     val tinteA: Int,
     val tinteB: Int
 ) {
-    NINGUNA("ninguna", intArrayOf(), Figura.COPO, 1f, 1f, 0, 0, 0),
+    NINGUNA("ninguna", intArrayOf(), Motor.CAIDA, Figura.COPO, 1f, 1f, 0, 0, 0),
 
+    /** Se queda como estaba: la nieve es lo que se pidio y lo que funciona. */
     NAVIDAD(
         "navidad",
         intArrayOf(Color.WHITE, 0xFFE8F4FF.toInt(), 0xFFCFE6FF.toInt()),
-        Figura.COPO, 9f, 16f, 28,
+        Motor.CAIDA, Figura.COPO, 9f, 16f, 28,
         // rojo <-> verde
         0xFFB3261E.toInt(), 0xFF1E7A3C.toInt()
     ),
 
+    /*
+     * 2026-12-28: eran destellos sueltos. Ahora pirotecnia -- dos cohetes que
+     * suben, se encuentran y estallan en chispas blancas y doradas.
+     *
+     * Cuatro parejas a la vez, escalonadas, para que nunca haya un hueco largo
+     * sin nada en pantalla ni todo estalle a la vez.
+     */
     ANO_NUEVO(
         "ano_nuevo",
-        intArrayOf(0xFFFFD369.toInt(), 0xFFFFF3C4.toInt(), 0xFFE0B341.toInt()),
-        Figura.DESTELLO, 5f, 10f, 24,
-        // dorado <-> azul de noche
-        0xFFC9961F.toInt(), 0xFF2E3A7B.toInt()
+        intArrayOf(Color.WHITE, 0xFFD4AF37.toInt(), 0xFFFFE066.toInt()),
+        Motor.PIROTECNIA, Figura.COPO, 1.7f, 2.5f, 4,
+        // dorado <-> amarillo calido
+        0xFFD4AF37.toInt(), 0xFFF2C94C.toInt()
     ),
 
     DIA_MUERTOS(
         "dia_muertos",
         intArrayOf(0xFFFF8A00.toInt(), 0xFFFFB74D.toInt(), 0xFFD84315.toInt()),
-        Figura.PETALO, 6f, 11f, 24,
+        Motor.CAIDA, Figura.PETALO, 6f, 11f, 24,
         // morado <-> naranja
         0xFF5B2A86.toInt(), 0xFFD2601A.toInt()
     ),
@@ -75,28 +99,47 @@ enum class Temporada(
     PATRIO(
         "patrio",
         intArrayOf(0xFF006847.toInt(), Color.WHITE, 0xFFCE1126.toInt()),
-        Figura.CONFETI, 4f, 8f, 26,
+        Motor.CAIDA, Figura.CONFETI, 4f, 8f, 26,
         // verde <-> rojo de la bandera
         0xFF006847.toInt(), 0xFFCE1126.toInt()
     ),
 
+    /** 2026-12-28: eran corazones cayendo; ahora pirotecnia rosa y roja. */
     SAN_VALENTIN(
         "san_valentin",
         intArrayOf(0xFFE8536F.toInt(), 0xFFFF93A8.toInt(), 0xFFFFD1DA.toInt()),
-        Figura.CORAZON, 7f, 13f, 20,
+        Motor.PIROTECNIA, Figura.CORAZON, 1.7f, 2.5f, 4,
         // rojo <-> rosa
         0xFFB3254A.toInt(), 0xFFE87DA0.toInt()
     ),
 
+    /** 2026-12-28: eran petalos rosas; ahora pirotecnia verde y blanca. */
     PRIMAVERA(
         "primavera",
-        intArrayOf(0xFFFFC2D4.toInt(), 0xFFFFE0EA.toInt(), 0xFFF7A8C0.toInt()),
-        Figura.PETALO, 7f, 13f, 22,
-        // rosa <-> verde tierno
-        0xFFE88AAE.toInt(), 0xFF5FA85F.toInt()
+        intArrayOf(Color.WHITE, 0xFF5FA85F.toInt(), 0xFFA8E0A8.toInt()),
+        Motor.PIROTECNIA, Figura.PETALO, 1.7f, 2.5f, 4,
+        // verde tierno <-> blanco verdoso
+        0xFF5FA85F.toInt(), 0xFFD8F0D8.toInt()
+    ),
+
+    /*
+     * Temporada nueva (2026-12-28). La unica que NO cae: las hojas cruzan de
+     * lado, que es como las lleva el viento. De ahi [Motor.DERIVA].
+     *
+     * Son mas lentas que cualquier caida (14-24 s de lado a lado) a proposito:
+     * una hoja que cruza rapido parece basura volando.
+     */
+    OTONO(
+        "otono",
+        intArrayOf(0xFFD98324.toInt(), 0xFFB5651D.toInt(), 0xFFE8C07D.toInt()),
+        Motor.DERIVA, Figura.HOJA, 14f, 24f, 14,
+        // ambar <-> cobre
+        0xFFC9731B.toInt(), 0xFF8C4A1E.toInt()
     );
 
-    enum class Figura { COPO, PETALO, CONFETI, CORAZON, DESTELLO }
+    enum class Motor { CAIDA, DERIVA, PIROTECNIA }
+
+    enum class Figura { COPO, PETALO, CONFETI, CORAZON, DESTELLO, HOJA }
 
     companion object {
 

@@ -65,6 +65,38 @@ class TemporadaView @JvmOverloads constructor(
     private var activas = 0
     private var temporada = Temporada.NINGUNA
 
+    /* ===== PIROTECNIA (2026-12-28) ==========================================
+     *
+     * Vive en sus PROPIOS arreglos y no reusa los de la caida, porque no tiene
+     * nada que ver: una pareja de cohetes no es una particula que cae, es una
+     * maquina de dos estados (SUBE, ESTALLA) que al cambiar de estado crea
+     * veinte chispas.
+     *
+     * El encuentro se decide AL NACER y los cohetes se interpolan hacia el.
+     * Hacerlos subir de verdad y DETECTAR el choque es fragil: un fallo de
+     * deteccion -- y con pasos de tiempo variables los hay -- deja dos cohetes
+     * saliendose de la pantalla sin estallar nunca. Asi el encuentro es seguro
+     * por construccion.
+     */
+    private val maxParejas = 4
+    private val chispasPorPareja = 20
+
+    private val parEx = FloatArray(maxParejas)      // donde se encuentran, 0..1
+    private val parEy = FloatArray(maxParejas)
+    private val parSep = FloatArray(maxParejas)     // cuanto se separan al salir
+    private val parT = FloatArray(maxParejas)       // 0..1 del viaje; negativo = aun no sale
+    private val parDur = FloatArray(maxParejas)
+    private val parEstalla = BooleanArray(maxParejas)
+    private val parColA = IntArray(maxParejas)
+    private val parColB = IntArray(maxParejas)
+
+    private val chAng = FloatArray(maxParejas * chispasPorPareja)
+    private val chVel = FloatArray(maxParejas * chispasPorPareja)   // radio maximo, en fraccion del ALTO
+    private val chT = FloatArray(maxParejas * chispasPorPareja)
+    private val chVida = FloatArray(maxParejas * chispasPorPareja)
+    private val chTam = FloatArray(maxParejas * chispasPorPareja)
+    private val chCol = IntArray(maxParejas * chispasPorPareja)
+
     /**
      * Avisa del color de tinte que toca al fondo, OPACO. 0 significa "esta
      * temporada no tinta nada: haz lo de siempre".
@@ -99,8 +131,18 @@ class TemporadaView @JvmOverloads constructor(
     fun aplicar(nueva: Temporada) {
         if (nueva == temporada) return
         temporada = nueva
-        activas = if (nueva == Temporada.NINGUNA) 0 else minOf(nueva.cuantas, maximo)
-        for (i in 0 until activas) sembrar(i, desdeArriba = false)
+        activas = when {
+            nueva == Temporada.NINGUNA -> 0
+            nueva.motor == Temporada.Motor.PIROTECNIA -> minOf(nueva.cuantas, maxParejas)
+            else -> minOf(nueva.cuantas, maximo)
+        }
+        if (nueva.motor == Temporada.Motor.PIROTECNIA) {
+            // Escalonadas: sin esto las cuatro parejas saldrian a la vez y la
+            // pantalla alternaria entre vacia y saturada.
+            for (i in 0 until activas) sembrarPareja(i, -0.55f * i)
+        } else {
+            for (i in 0 until activas) sembrar(i, desdeArriba = false)
+        }
         visibility = if (activas == 0) GONE else VISIBLE
         if (activas == 0) detener() else if (isAttachedToWindow) iniciar()
         // Sin esto el tinte nuevo no se veria hasta el siguiente fotograma del
@@ -157,11 +199,24 @@ class TemporadaView @JvmOverloads constructor(
         // brinco; se recorta a un paso razonable.
         if (dt > 0.1f) dt = 0.1f
 
-        for (i in 0 until activas) {
-            y[i] += velocidad[i] * dt
-            fase[i] += dt
-            giro[i] += dt * 40f
-            if (y[i] > 1.1f) sembrar(i, desdeArriba = true)
+        when (temporada.motor) {
+            Temporada.Motor.PIROTECNIA -> avanzarPirotecnia(dt)
+
+            Temporada.Motor.DERIVA -> for (i in 0 until activas) {
+                // La hoja cruza de lado; el vaiven va en vertical, que es lo que
+                // la hace parecer llevada por el aire y no arrastrada por el suelo.
+                x[i] += velocidad[i] * dt
+                fase[i] += dt
+                giro[i] += dt * 55f
+                if (x[i] > 1.12f) sembrar(i, desdeArriba = true)
+            }
+
+            Temporada.Motor.CAIDA -> for (i in 0 until activas) {
+                y[i] += velocidad[i] * dt
+                fase[i] += dt
+                giro[i] += dt * 40f
+                if (y[i] > 1.1f) sembrar(i, desdeArriba = true)
+            }
         }
         faseTinte += dt
         if (faseTinte >= periodoTinte) faseTinte -= periodoTinte
@@ -214,8 +269,15 @@ class TemporadaView @JvmOverloads constructor(
     private fun sembrar(i: Int, desdeArriba: Boolean) {
         val t = temporada
         if (t.colores.isEmpty()) return
-        x[i] = azar.nextFloat()
-        y[i] = if (desdeArriba) -0.08f - azar.nextFloat() * 0.12f else azar.nextFloat()
+        if (t.motor == Temporada.Motor.DERIVA) {
+            // Entra por la izquierda y se reparte por todo el alto. 'desdeArriba'
+            // aqui significa "vuelve a entrar", que en deriva es por el lado.
+            x[i] = if (desdeArriba) -0.10f - azar.nextFloat() * 0.14f else azar.nextFloat()
+            y[i] = azar.nextFloat()
+        } else {
+            x[i] = azar.nextFloat()
+            y[i] = if (desdeArriba) -0.08f - azar.nextFloat() * 0.12f else azar.nextFloat()
+        }
         tam[i] = 0.4f + azar.nextFloat() * 0.6f
         val segundos = t.caidaMin + azar.nextFloat() * (t.caidaMax - t.caidaMin)
         velocidad[i] = 1f / segundos
@@ -235,12 +297,30 @@ class TemporadaView @JvmOverloads constructor(
         // en una pantalla de 7 pulgadas y en una de 10.
         val base = an * 0.012f
 
+        if (temporada.motor == Temporada.Motor.PIROTECNIA) {
+            dibujarPirotecnia(canvas, an, al, base)
+            return
+        }
+
+        val enDeriva = temporada.motor == Temporada.Motor.DERIVA
+
         for (i in 0 until activas) {
-            val cy = y[i] * al
-            if (cy < -base * 4f || cy > al + base * 4f) continue
-            // El vaiven va en el dibujo y no en la posicion guardada: asi una
-            // figura nunca se escapa por el lado de la pantalla.
-            val cx = x[i] * an + sin(fase[i].toDouble()).toFloat() * deriva[i] * an
+            // En deriva el vaiven va en VERTICAL y el recorrido en horizontal;
+            // en caida, al reves. El descarte de lo que no se ve sigue la misma
+            // regla, sobre el eje que toque.
+            val cx: Float
+            val cy: Float
+            if (enDeriva) {
+                cx = x[i] * an
+                if (cx < -base * 6f || cx > an + base * 6f) continue
+                cy = y[i] * al + sin(fase[i].toDouble()).toFloat() * deriva[i] * al * 2.5f
+            } else {
+                cy = y[i] * al
+                if (cy < -base * 4f || cy > al + base * 4f) continue
+                // El vaiven va en el dibujo y no en la posicion guardada: asi una
+                // figura nunca se escapa por el lado de la pantalla.
+                cx = x[i] * an + sin(fase[i].toDouble()).toFloat() * deriva[i] * an
+            }
             val r = base * tam[i]
 
             pincel.color = color[i]
@@ -253,6 +333,11 @@ class TemporadaView @JvmOverloads constructor(
                 Temporada.Figura.CONFETI -> dibujarConfeti(canvas, cx, cy, r, giro[i])
                 Temporada.Figura.CORAZON -> dibujarCorazon(canvas, cx, cy, r, giro[i])
                 Temporada.Figura.DESTELLO -> dibujarDestello(canvas, cx, cy, r, fase[i])
+                // La hoja va mas grande que el resto: un copo es una estrella de
+                // lineas y se lee pequeno, pero una hoja es una silueta llena y a
+                // ese tamano se veria como una mota de polvo. Comprobado a ojo
+                // sobre el render antes de escribir esto.
+                Temporada.Figura.HOJA -> dibujarHoja(canvas, cx, cy, r * 3.2f, giro[i])
             }
         }
     }
@@ -312,6 +397,133 @@ class TemporadaView @JvmOverloads constructor(
         pincel.style = Paint.Style.FILL
         canvas.drawCircle(cx, cy, r * 0.25f, pincel)
         pincel.alpha = alphaPrevio
+    }
+
+    /**
+     * La hoja: un ovalo con punta y un nervio marcado.
+     *
+     * Se dibuja con el Path del petalo mas una linea, en vez de un Path propio:
+     * a los tamanos a los que cruza -- unos 20 px -- un contorno mas elaborado no
+     * se distingue, y cada Path nuevo es memoria que esta vista evita a proposito.
+     */
+    private fun dibujarHoja(canvas: Canvas, cx: Float, cy: Float, r: Float, grados: Float) {
+        canvas.save()
+        canvas.rotate(grados, cx, cy)
+        pincel.style = Paint.Style.FILL
+        canvas.drawOval(cx - r, cy - r * 0.48f, cx + r, cy + r * 0.48f, pincel)
+        // El nervio: lo que la distingue de un petalo.
+        val alphaPrevio = pincel.alpha
+        pincel.alpha = (alphaPrevio * 0.45f).toInt().coerceIn(20, 255)
+        pincel.style = Paint.Style.STROKE
+        pincel.strokeWidth = (r * 0.13f).coerceAtLeast(1f)
+        canvas.drawLine(cx - r * 0.85f, cy, cx + r * 0.85f, cy, pincel)
+        pincel.alpha = alphaPrevio
+        pincel.style = Paint.Style.FILL
+        canvas.restore()
+    }
+
+    /* ===== PIROTECNIA ======================================================= */
+
+    /** Coloca una pareja de cohetes. [retardo] negativo la hace esperar su turno. */
+    private fun sembrarPareja(i: Int, retardo: Float) {
+        val t = temporada
+        if (t.colores.isEmpty()) return
+        parEx[i] = 0.18f + azar.nextFloat() * 0.64f
+        parEy[i] = 0.16f + azar.nextFloat() * 0.22f
+        parSep[i] = 0.20f + azar.nextFloat() * 0.18f
+        parDur[i] = t.caidaMin + azar.nextFloat() * (t.caidaMax - t.caidaMin)
+        parT[i] = retardo
+        parEstalla[i] = false
+        parColA[i] = t.colores[azar.nextInt(t.colores.size)]
+        parColB[i] = t.colores[azar.nextInt(t.colores.size)]
+    }
+
+    /** Enciende las veinte chispas de una pareja que acaba de llegar al encuentro. */
+    private fun estallar(i: Int) {
+        val t = temporada
+        if (t.colores.isEmpty()) return
+        parEstalla[i] = true
+        val desde = i * chispasPorPareja
+        for (k in 0 until chispasPorPareja) {
+            val j = desde + k
+            // Angulo repartido PERO con ruido, y sobre todo velocidades muy
+            // distintas: un reparto limpio se ve como un anillo de puntos, no
+            // como una explosion.
+            chAng[j] = (k.toFloat() / chispasPorPareja) * 6.2832f + (azar.nextFloat() - 0.5f) * 0.6f
+            chVel[j] = 0.05f + azar.nextFloat() * 0.25f
+            chT[j] = 0f
+            chVida[j] = 1.1f + azar.nextFloat() * 1.1f
+            chTam[j] = 0.5f + azar.nextFloat() * 0.8f
+            chCol[j] = t.colores[azar.nextInt(t.colores.size)]
+        }
+    }
+
+    private fun avanzarPirotecnia(dt: Float) {
+        for (i in 0 until activas) {
+            if (!parEstalla[i]) {
+                parT[i] += dt / parDur[i]
+                if (parT[i] >= 1f) estallar(i)
+                continue
+            }
+            var viva = false
+            val desde = i * chispasPorPareja
+            for (k in 0 until chispasPorPareja) {
+                val j = desde + k
+                if (chT[j] >= 1f) continue
+                chT[j] += dt / chVida[j]
+                if (chT[j] < 1f) viva = true
+            }
+            // Se apago la ultima chispa: otra pareja, en otro sitio.
+            if (!viva) sembrarPareja(i, -azar.nextFloat() * 0.8f)
+        }
+    }
+
+    private fun dibujarPirotecnia(canvas: Canvas, an: Float, al: Float, base: Float) {
+        for (i in 0 until activas) {
+            if (!parEstalla[i]) {
+                if (parT[i] < 0f) continue          // aun no le toca salir
+                // Frena al llegar: el cohete se agota justo en el encuentro.
+                val e = 1f - (1f - parT[i]) * (1f - parT[i])
+                val largo = al * 0.17f * (0.35f + 0.65f * (1f - parT[i]))
+                pincel.style = Paint.Style.STROKE
+                pincel.strokeWidth = (base * 0.95f).coerceAtLeast(2f)
+                pincel.alpha = 215
+                for (lado in 0..1) {
+                    val ox = if (lado == 0) parEx[i] - parSep[i] else parEx[i] + parSep[i]
+                    val cx = (ox + (parEx[i] - ox) * e) * an
+                    val cy = (1.08f + (parEy[i] - 1.08f) * e) * al
+                    // La estela apunta a donde viene, no a donde va.
+                    val dx = (parEx[i] - ox) * an
+                    val dy = (parEy[i] - 1.08f) * al
+                    val n = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
+                    pincel.color = if (lado == 0) parColA[i] else parColB[i]
+                    pincel.alpha = 215
+                    canvas.drawLine(cx - dx / n * largo, cy - dy / n * largo, cx, cy, pincel)
+                }
+                pincel.style = Paint.Style.FILL
+                continue
+            }
+
+            val desde = i * chispasPorPareja
+            pincel.style = Paint.Style.FILL
+            for (k in 0 until chispasPorPareja) {
+                val j = desde + k
+                if (chT[j] >= 1f) continue
+                // Sale rapido y se frena; y cae, porque una chispa pesa.
+                val avance = 1f - (1f - chT[j]) * (1f - chT[j])
+                // El radio va en PIXELES y no en fraccion de cada eje: si no, la
+                // explosion sale ovalada en una pantalla que no es cuadrada.
+                val radio = chVel[j] * al * avance
+                val cx = parEx[i] * an + cos(chAng[j].toDouble()).toFloat() * radio
+                val cy = parEy[i] * al + sin(chAng[j].toDouble()).toFloat() * radio +
+                        0.17f * al * chT[j] * chT[j]
+                if (cy > al * 1.15f) continue
+                pincel.color = chCol[j]
+                // Se apaga al final en vez de desaparecer de golpe.
+                pincel.alpha = (215f * (1f - chT[j] * chT[j])).toInt().coerceIn(0, 255)
+                canvas.drawCircle(cx, cy, base * chTam[j] * (1f - 0.45f * chT[j]), pincel)
+            }
+        }
     }
 
     /** El corazon se arma una vez a tamano 1 y se escala al dibujar. */
