@@ -107,8 +107,8 @@ class SerialService : Service() {
     }
 
     private fun onHWFatStateCalibracion(state: HWFatState) {
-        Log.i(TAG, "✅ ACK calibración tipo=$tipoCalibracionEnCurso valor=$valorCalibracionEnCurso kg estado=$state")
         if (!calibracionEnCurso) return
+        Log.i(TAG, "✅ ACK calibración tipo=$tipoCalibracionEnCurso valor=$valorCalibracionEnCurso kg estado=$state")
         when (state) {
             HWFatState.RESPONSE_0_DIAN, HWFatState.RESPONSE_CLEAR -> {
                 val t = if (tipoCalibracionEnCurso == "cero") "cero" else tipoCalibracionEnCurso
