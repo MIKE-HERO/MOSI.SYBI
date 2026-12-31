@@ -380,28 +380,7 @@
                 android:baselineAligned="false"
                 android:orientation="horizontal">
 
-                <!-- 1. BOTÓN "AJUSTAR A CERO" (Izquierda) -->
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_marginEnd="16dp"
-                    android:layout_weight="0.8"
-                    android:gravity="bottom"
-                    android:orientation="vertical">
-
-                    <Button
-                        android:id="@+id/btnPonerACero"
-                        android:layout_width="match_parent"
-                        android:layout_height="60dp"
-                        android:backgroundTint="#0F3E82"
-                        android:text="Ajustar a Cero"
-                        android:textColor="#FFFFFF"
-                        android:textSize="15sp"
-                        android:textStyle="bold"
-                        app:cornerRadius="8dp" />
-                </LinearLayout>
-
-                <!-- 2. COLUMNA VISOR EN VIVO (Centro) -->
+                <!-- Columna Izquierda: Visor en vivo + Botón Ajustar a Cero -->
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
@@ -421,6 +400,7 @@
                         android:id="@+id/tvPesoLectura"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:layout_marginBottom="12dp"
                         android:background="#F0F4F8"
                         android:gravity="center"
                         android:paddingVertical="16dp"
@@ -428,13 +408,25 @@
                         android:textColor="#0F3E82"
                         android:textSize="48sp"
                         android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btnPonerACero"
+                        android:layout_width="match_parent"
+                        android:layout_height="60dp"
+                        android:backgroundTint="#0F3E82"
+                        android:text="Ajustar a Cero"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        app:cornerRadius="8dp" />
                 </LinearLayout>
 
-                <!-- 3. COLUMNA CALIBRACIÓN (Derecha) -->
+                <!-- Columna Derecha: Input y Botón Calibrar Peso -->
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_weight="1.2"
+                    android:layout_marginStart="16dp"
+                    android:layout_weight="1"
                     android:gravity="bottom"
                     android:orientation="vertical">
 

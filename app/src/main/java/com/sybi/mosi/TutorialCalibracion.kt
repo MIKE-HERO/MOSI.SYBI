@@ -109,13 +109,13 @@ object TutorialCalibracion {
                 { seleccionarPeso() }
             ),
             Paso(
-                R.id.btnPonerACero, "Ajustar a Cero",
-                "Con la plataforma vacía, déjala en 0.0 kg antes de verificar.",
+                R.id.tvPesoLectura, "Lectura en vivo",
+                "El peso que detecta la plataforma en tiempo real.",
                 { seleccionarPeso() }
             ),
             Paso(
-                R.id.tvPesoLectura, "Lectura en vivo",
-                "El peso que detecta la plataforma en tiempo real."
+                R.id.btnPonerACero, "Ajustar a Cero",
+                "Con la plataforma vacía, déjala en 0.0 kg antes de verificar."
             ),
             Paso(
                 R.id.etPesoReal, "Peso real",
