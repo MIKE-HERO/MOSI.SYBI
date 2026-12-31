@@ -224,6 +224,17 @@ class CalibrateActivity : BaseActivity() {
             Log.d(TAG, "🔘 [ACCIÓN USUARIO] Botón 'Regresar' presionado.")
             finish()
         }
+
+        findViewById<View>(R.id.btnAyudaProtocolo).setOnClickListener {
+            Log.d(TAG, "🔘 [ACCIÓN USUARIO] Ayuda: tutorial guiado de calibración.")
+            TutorialCalibracion.iniciar(this)
+        }
+    }
+
+    override fun onBackPressed() {
+        // Si el tutorial guiado está abierto, el botón atrás lo cierra (no sale de la pantalla).
+        if (TutorialCalibracion.manejarBack(this)) return
+        super.onBackPressed()
     }
 
     override fun onResume() {
