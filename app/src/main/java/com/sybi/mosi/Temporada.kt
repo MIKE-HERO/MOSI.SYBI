@@ -3,6 +3,7 @@ package com.sybi.mosi
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Color
+import org.json.JSONObject
 
 /**
  * Temporadas visuales: el adorno que la cabina pinta en su pantalla de inicio y
@@ -64,11 +65,11 @@ enum class Temporada(
 ) {
     NINGUNA("ninguna", intArrayOf(), Motor.CAIDA, Figura.COPO, 1f, 1f, 0, 0, 0),
 
-    /** Se queda como estaba: la nieve es lo que se pidio y lo que funciona. */
+    /** 2026-12-31: era nieve cayendo; ahora muerdago que cruza con el viento. */
     NAVIDAD(
         "navidad",
         intArrayOf(Color.WHITE, 0xFFE8F4FF.toInt(), 0xFFCFE6FF.toInt()),
-        Motor.CAIDA, Figura.COPO, 9f, 16f, 28,
+        Motor.DERIVA, Figura.MUERDAGO, 9f, 16f, 28,
         // rojo <-> verde
         0xFFB3261E.toInt(), 0xFF1E7A3C.toInt()
     ),
@@ -142,16 +143,38 @@ enum class Temporada(
         Motor.DERIVA, Figura.HOJA, 14f, 24f, 14,
         // ambar <-> cobre
         0xFFC9731B.toInt(), 0xFF8C4A1E.toInt()
+    ),
+
+    /*
+     * Temporada nueva (2026-12-31). Invierno generico, aparte de NAVIDAD:
+     * nieve que cruza de lado (DERIVA) en vez de caer, y SIN tinte de fondo
+     * (0, 0) para que sirva sobre cualquier fondo que tenga la cabina.
+     */
+    INVIERNO_SEASON(
+        "invierno_season",
+        intArrayOf(Color.WHITE, 0xFF9AD0FF.toInt(), 0xFF57CAC7.toInt()),
+        Motor.DERIVA, Figura.COPO, 15f, 25f, 32,
+        // sin tinte
+        0, 0
     );
+
+    /** La definicion visual de esta temporada conocida, lista para la vista. */
+    fun visual(): TemporadaVisual =
+        TemporadaVisual(clave, colores, motor, figura, caidaMin, caidaMax, cuantas, tinteA, tinteB)
 
     enum class Motor { CAIDA, DERIVA, PIROTECNIA }
 
-    enum class Figura { COPO, PETALO, CONFETI, CORAZON, DESTELLO, HOJA }
+    enum class Figura {
+        COPO, PETALO, CONFETI, CORAZON, DESTELLO, HOJA, MUERDAGO,
+        FLOR, HOJA_SECA, SOL, CAMPANA, ESTRELLA, LUNA, GOTA,
+        CALAVERA, CALABAZA, TREBOL, MARIPOSA, REGALO, BASTON
+    }
 
     companion object {
 
         private const val PREFS = "AppPrefs"
         private const val PREF_TEMPORADA = "TemporadaVisual"
+        private const val PREF_TEMPORADA_JSON = "TemporadaVisualJson"
 
         /** Traduce la clave del panel; lo desconocido cae en [NINGUNA]. */
         fun de(clave: String?): Temporada {
@@ -174,13 +197,13 @@ enum class Temporada(
          */
         fun observar(
             context: Context,
-            alCambiar: (Temporada) -> Unit
+            alCambiar: (TemporadaVisual) -> Unit
         ): SharedPreferences.OnSharedPreferenceChangeListener {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val oyente = SharedPreferences.OnSharedPreferenceChangeListener { p, clave ->
+            val oyente = SharedPreferences.OnSharedPreferenceChangeListener { _, clave ->
                 // clave llega null cuando se vacian las preferencias de golpe.
-                if (clave == null || clave == PREF_TEMPORADA) {
-                    alCambiar(de(p.getString(PREF_TEMPORADA, null)))
+                if (clave == null || clave == PREF_TEMPORADA || clave == PREF_TEMPORADA_JSON) {
+                    alCambiar(actual(context))
                 }
             }
             prefs.registerOnSharedPreferenceChangeListener(oyente)
@@ -195,8 +218,16 @@ enum class Temporada(
                 .unregisterOnSharedPreferenceChangeListener(oyente)
         }
 
-        fun actual(context: Context): Temporada =
-            de(context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(PREF_TEMPORADA, null))
+        fun actual(context: Context): TemporadaVisual {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val clave = prefs.getString(PREF_TEMPORADA, null)?.trim()
+            val json = prefs.getString(PREF_TEMPORADA_JSON, null)
+            if (!json.isNullOrBlank()) {
+                val v = parseVisual(json)
+                if (v != null && (clave == null || v.clave == clave)) return v
+            }
+            return de(clave).visual()
+        }
 
         /**
          * Guarda lo que mando el panel.
@@ -214,13 +245,81 @@ enum class Temporada(
          * @return true solo si cambio respecto a lo que habia, para no rehacer
          *   nada en los casi 3,000 latidos diarios que no traen novedad.
          */
-        fun guardar(context: Context, clave: String?): Boolean {
+        fun guardar(context: Context, clave: String?, visualJson: String? = null): Boolean {
             if (clave == null) return false
-            val nueva = de(clave)
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            if (nueva == de(prefs.getString(PREF_TEMPORADA, null))) return false
-            prefs.edit().putString(PREF_TEMPORADA, nueva.clave).apply()
+            // Solo se acepta un def que PARSEA; uno roto no debe pisar lo bueno.
+            val jsonNuevo = visualJson?.takeIf { it.isNotBlank() && parseVisual(it) != null }
+            // Con def custom se guarda la clave CRUDA; sin el, la canonica conocida.
+            val claveNueva = if (jsonNuevo != null) clave.trim() else de(clave).clave
+            val claveActual = prefs.getString(PREF_TEMPORADA, null)
+            val jsonActual = prefs.getString(PREF_TEMPORADA_JSON, null)
+            if (claveNueva == claveActual && jsonNuevo == jsonActual) return false
+            val e = prefs.edit().putString(PREF_TEMPORADA, claveNueva)
+            if (jsonNuevo != null) e.putString(PREF_TEMPORADA_JSON, jsonNuevo) else e.remove(PREF_TEMPORADA_JSON)
+            e.apply()
             return true
         }
+
+        /** Construye una [TemporadaVisual] desde el JSON del latido, o null si no sirve. */
+        fun parseVisual(json: String): TemporadaVisual? {
+            return try {
+                val o = JSONObject(json)
+                val clave = o.optString("clave").trim()
+                if (clave.isEmpty()) return null
+                val arr = o.optJSONArray("colores") ?: return null
+                val cols = IntArray(arr.length()) { color(arr.optString(it)) }
+                TemporadaVisual(
+                    clave,
+                    cols,
+                    enumOrNull<Motor>(o.optString("motor")) ?: Motor.CAIDA,
+                    enumOrNull<Figura>(o.optString("figura")) ?: Figura.COPO,
+                    o.optDouble("caidaMin", 6.0).toFloat(),
+                    o.optDouble("caidaMax", 10.0).toFloat(),
+                    o.optInt("cuantas", 0),
+                    color(o.optString("tinteA")),
+                    color(o.optString("tinteB"))
+                )
+            } catch (e: Exception) {
+                null
+            }
+        }
+
+        private fun color(s: String?): Int {
+            val v = s?.trim().orEmpty()
+            if (v.isEmpty() || v.equals("null", ignoreCase = true)) return 0
+            return try { Color.parseColor(if (v.startsWith("#")) v else "#$v") } catch (e: Exception) { 0 }
+        }
+
+        private inline fun <reified T : Enum<T>> enumOrNull(name: String?): T? =
+            try { if (name.isNullOrBlank()) null else enumValueOf<T>(name.trim().uppercase()) }
+            catch (e: Exception) { null }
+    }
+}
+
+/**
+ * Definicion visual YA resuelta de una temporada: o la de una [Temporada]
+ * conocida (via [Temporada.visual]) o una que llego entera desde el panel en el
+ * latido (via [Temporada.parseVisual]). [TemporadaView] solo conoce esto, nunca
+ * el enum, para que una temporada nueva que recombine figuras y colores ya
+ * existentes no obligue a recompilar el APK.
+ */
+class TemporadaVisual(
+    val clave: String,
+    val colores: IntArray,
+    val motor: Temporada.Motor,
+    val figura: Temporada.Figura,
+    val caidaMin: Float,
+    val caidaMax: Float,
+    val cuantas: Int,
+    val tinteA: Int,
+    val tinteB: Int
+) {
+    /** Huella para detectar cambios sin comparar el IntArray por referencia. */
+    val firma: String = buildString {
+        append(clave).append('|').append(motor).append('|').append(figura)
+        append('|').append(caidaMin).append('|').append(caidaMax)
+        append('|').append(cuantas).append('|').append(tinteA).append('|').append(tinteB)
+        append('|'); for (c in colores) { append(c); append(',') }
     }
 }
