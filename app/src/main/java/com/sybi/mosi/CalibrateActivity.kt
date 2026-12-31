@@ -34,6 +34,9 @@ class CalibrateActivity : BaseActivity() {
     companion object {
         private const val TAG = "CalibrateActivity"
         private const val ESPERA_ACK_MS = 6000L
+
+        /** Extra booleano: abre la pantalla como verificación diaria obligatoria. */
+        const val EXTRA_VERIFICACION_DIARIA = "verificacion_diaria"
     }
 
     // ── Vistas comunes ──
@@ -58,9 +61,13 @@ class CalibrateActivity : BaseActivity() {
     private lateinit var btnPonerACero: Button
     private lateinit var etPesoReal: EditText
     private lateinit var btnCalibrarPeso: Button
+    private var btnVerificacionCorrecta: Button? = null
 
     /** true = Altura, false = Peso */
     private var modoAltura: Boolean = true
+
+    /** Abierta como verificación diaria obligatoria (bloquea salir hasta sellar). */
+    private var modoVerificacionDiaria: Boolean = false
     private var colorTema: Int = Color.parseColor("#0F3E82")
 
     private val handler = Handler(Looper.getMainLooper())
@@ -102,6 +109,8 @@ class CalibrateActivity : BaseActivity() {
                     "altura" -> {
                         if (status == "OK") {
                             mostrarToast("✅ Calibración de altura exitosa en hardware")
+                            // Calibrar también cuenta como verificación del día.
+                            VerificacionDiaria.sellarHoy(this@CalibrateActivity)
                         } else {
                             mostrarToast(message ?: "❌ Error en calibración de altura")
                         }
@@ -201,6 +210,7 @@ class CalibrateActivity : BaseActivity() {
         btnPonerACero = findViewById(R.id.btnPonerACero)
         etPesoReal = findViewById(R.id.etPesoReal)
         btnCalibrarPeso = findViewById(R.id.btnCalibrarPeso)
+        btnVerificacionCorrecta = findViewById(R.id.btnVerificacionCorrecta)
 
         LocalBroadcastManager.getInstance(this)
             .registerReceiver(colorReceiver, IntentFilter("ACTION_UPDATE_THEME"))
@@ -209,6 +219,7 @@ class CalibrateActivity : BaseActivity() {
         aplicarColorTema(prefs.getString("BackgroundColor", "#0F3E82") ?: "#0F3E82")
 
         modoAltura = (intent.getStringExtra("modo_inicial") ?: "altura") == "altura"
+        modoVerificacionDiaria = intent.getBooleanExtra(EXTRA_VERIFICACION_DIARIA, false)
         selectTab(modoAltura)
         actualizarUI()
 
@@ -235,19 +246,52 @@ class CalibrateActivity : BaseActivity() {
 
         btnBack.setOnClickListener {
             Log.d(TAG, "🔘 [ACCIÓN USUARIO] Botón 'Regresar' presionado.")
-            finish()
+            if (modoVerificacionDiaria) {
+                mostrarToast("Completa la verificación del día para continuar")
+            } else {
+                finish()
+            }
         }
 
         findViewById<View>(R.id.btnAyudaProtocolo).setOnClickListener {
             Log.d(TAG, "🔘 [ACCIÓN USUARIO] Ayuda: tutorial guiado de calibración.")
             TutorialCalibracion.iniciar(this)
         }
+
+        // --- MODO VERIFICACIÓN DIARIA (obligatoria antes de atender) ---
+        if (modoVerificacionDiaria) {
+            btnVerificacionCorrecta?.visibility = View.VISIBLE
+            btnVerificacionCorrecta?.setOnClickListener { confirmarVerificacionCorrecta() }
+            mostrarToast("🧪 Verificación diaria: revisa altura y peso antes de abrir el servicio")
+        }
     }
 
     override fun onBackPressed() {
         // Si el tutorial guiado está abierto, el botón atrás lo cierra (no sale de la pantalla).
         if (TutorialCalibracion.manejarBack(this)) return
+        // En verificación diaria no se puede salir sin sellar: hay que terminar la comprobación.
+        if (modoVerificacionDiaria) {
+            mostrarToast("Completa la verificación del día para continuar")
+            return
+        }
         super.onBackPressed()
+    }
+
+    /**
+     * Caso "todo bien": la fleboenfermera confirma que altura y peso leen
+     * correctamente y no hace falta calibrar. Sella el día y cierra.
+     */
+    private fun confirmarVerificacionCorrecta() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Confirmar verificación")
+            .setMessage("¿Confirmas que la altura y el peso leen correctamente? Si algo no coincide, calíbralo antes de continuar.")
+            .setPositiveButton("Sí, están correctos") { _, _ ->
+                VerificacionDiaria.sellarHoy(this)
+                mostrarToast("✅ Verificación del día registrada")
+                finish()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     override fun onResume() {
@@ -475,6 +519,8 @@ class CalibrateActivity : BaseActivity() {
                 if (ok) {
                     mostrarToast("✅ Calibración de peso completada en hardware")
                     Log.d(TAG, "✅ Calibración de peso confirmada OK por hardware")
+                    // Calibrar también cuenta como verificación del día.
+                    VerificacionDiaria.sellarHoy(this)
                 } else {
                     mostrarToast("⚠️ Calibración enviada (sin ACK de confirmación)")
                     Log.w(TAG, "⚠️ Calibración de peso sin ACK confirmado")

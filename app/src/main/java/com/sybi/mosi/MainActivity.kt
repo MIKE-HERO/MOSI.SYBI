@@ -83,6 +83,9 @@ class MainActivity : BaseActivity() {
     // Control para evitar abrir LoginActivity múltiples veces por la misma pisada de báscula
     @Volatile private var isLaunchingLogin = false
 
+    // Evita reabrir la verificación diaria mientras ya se está lanzando.
+    @Volatile private var lanzandoVerificacion = false
+
     /** Margen entre volver al inicio y aplicar una actualizacion que quedo en espera. */
     private val ESPERA_ACTUALIZACION_PENDIENTE_MS = 3000L
     private val actualizacionHandler = Handler(Looper.getMainLooper())
@@ -319,6 +322,15 @@ class MainActivity : BaseActivity() {
 
         gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDoubleTap(e: MotionEvent): Boolean {
+                // Si falta la verificación diaria, no se entra al login por doble toque.
+                if (VerificacionDiaria.pendiente(this@MainActivity)) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Primero completa la verificación del día",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return true
+                }
                 val intent = Intent(this@MainActivity, LoginActivity::class.java)
                 startActivity(intent)
                 overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
@@ -677,6 +689,13 @@ class MainActivity : BaseActivity() {
     private fun openLoginActivityFromScale() {
         if (isLaunchingLogin) return
 
+        // No se abre el servicio si falta la verificación diaria de calibración:
+        // onResume ya tendrá la pantalla de verificación en primer plano.
+        if (VerificacionDiaria.pendiente(this)) {
+            Log.d(TAG, "⚖️ Pisada ignorada: falta la verificación diaria de calibración")
+            return
+        }
+
         val userPrefs = getSharedPreferences("UserPrefs", Context.MODE_PRIVATE)
         val isScaleStepEnabled = userPrefs.getBoolean("scale_step_enable", true)
         if (!isScaleStepEnabled) {
@@ -737,6 +756,28 @@ class MainActivity : BaseActivity() {
         LocalBroadcastManager.getInstance(this).sendBroadcast(Intent("SEND_CLOSE_COMMAND"))
 
         isLaunchingLogin = false
+
+        // ── PORTÓN DE VERIFICACIÓN DIARIA DE CALIBRACIÓN ──
+        // Cada día, antes de atender, la fleboenfermera confirma altura y peso.
+        // Si hoy aún no se selló, se abre de inmediato la pantalla de Calibración
+        // en modo verificación (obligatoria: no deja atender hasta terminarla).
+        // La fecha vive en DevicePrefs, así que sobrevive apagados/encendidos.
+        if (com.sybi.mosi.integration.MosiActivationActivity.puedeContinuarSinActivar(this)
+            && VerificacionDiaria.pendiente(this)
+        ) {
+            if (!lanzandoVerificacion) {
+                lanzandoVerificacion = true
+                Log.d(TAG, "🧪 Verificación diaria pendiente: abriendo Calibración (obligatoria)")
+                startActivity(
+                    Intent(this, CalibrateActivity::class.java)
+                        .putExtra("modo_inicial", "altura")
+                        .putExtra(CalibrateActivity.EXTRA_VERIFICACION_DIARIA, true)
+                )
+            }
+        } else {
+            lanzandoVerificacion = false
+        }
+
         startHeartbeatLoop()
         comprobarActualizacionPendiente()
     }

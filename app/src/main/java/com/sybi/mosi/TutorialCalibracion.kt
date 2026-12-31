@@ -71,7 +71,7 @@ object TutorialCalibracion {
         private val empezoEnAltura =
             activity.findViewById<View>(R.id.panelAltura)?.visibility == View.VISIBLE
 
-        private val pasos = listOf(
+        private val pasos: List<Paso> = mutableListOf(
             Paso(
                 null, "Esta es tu pantalla de Calibración",
                 "Aquí confirmas que la cabina mida bien la altura y el peso. Te muestro cada parte; al final sabrás revisar antes de calibrar."
@@ -130,7 +130,20 @@ object TutorialCalibracion {
                 "Verifica altura y peso cada mañana. Calibra solo si algo no coincide; ante la duda, reporta a soporte.",
                 { restaurar() }
             )
-        )
+        ).apply {
+            // Solo en la verificación diaria existe el botón de "Finalizar": si está
+            // visible, se añade su paso justo antes del cierre "¡Listo!".
+            if (activity.findViewById<View>(R.id.btnVerificacionCorrecta)?.visibility == View.VISIBLE) {
+                add(
+                    size - 1,
+                    Paso(
+                        R.id.btnVerificacionCorrecta, "Verificación del día",
+                        "Si la altura y el peso leen bien y no hizo falta calibrar, toca aquí para registrar la verificación de hoy y abrir el servicio.",
+                        { seleccionarPeso() }
+                    )
+                )
+            }
+        }
 
         private var idx = 0
         private var hole: RectF? = null
