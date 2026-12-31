@@ -578,6 +578,12 @@ class HWFatHelper(private val context: Context) {
             val crudoHeight = heightRaw / 10.0
             lastHeight = AlturaCalibracion.aplicar(context, crudoHeight)
             Log.d(TAG, "📏 [SERIAL 0xD2 NATIVO] heightRaw=$heightRaw -> altura cruda: $crudoHeight cm, final: $lastHeight cm")
+            
+            val hIntent = Intent("DEVICE_DATA_RECEIVED")
+            hIntent.putExtra("type", "ALTURA_SOLA")
+            hIntent.putExtra("height", lastHeight!!)
+            LocalBroadcastManager.getInstance(context).sendBroadcast(hIntent)
+
             if (!isMeasurementActive) {
                 sendAlturaPesoResult()
             }

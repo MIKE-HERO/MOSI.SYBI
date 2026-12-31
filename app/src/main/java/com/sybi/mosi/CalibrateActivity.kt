@@ -71,6 +71,10 @@ class CalibrateActivity : BaseActivity() {
     private var ultimoPesoCrudo: Double = Double.NaN
     private var ultimoAlturaCruda: Double = Double.NaN
 
+    private var verificandoCeroSeguridad = false
+    private var runnableTimeoutSeguridadCero: Runnable? = null
+    private var runnableReintentarLecturaCero: Runnable? = null
+
     // ============================================================
     // RECEIVERS
     // ============================================================
@@ -127,10 +131,19 @@ class CalibrateActivity : BaseActivity() {
                         }
                     }
                 }
-            } else if (type == "ALTURA_PESO" || type == "ALTURA_PESO_STEP") {
+            } else if (type == "ALTURA_PESO" || type == "ALTURA_PESO_STEP" || type == "ALTURA_SOLA") {
                 val altura = intent.getDoubleExtra("height", Double.NaN)
                 val peso = intent.getDoubleExtra("weight", Double.NaN)
                 if (!altura.isNaN()) {
+                    if (verificandoCeroSeguridad) {
+                        cancelarVerificacionCeroSeguridad()
+                        mostrarToast("⚠️ Por favor retírese de la báscula para ajustar a cero")
+                        Log.w(TAG, "⛔ [SEGURIDAD CERO] Lectura de altura detectada: $altura cm. Ajuste a cero cancelado.")
+                        if (!modoAltura) {
+                            enviarOpenPeso()
+                        }
+                        return
+                    }
                     ultimoAlturaCruda = altura
                     runOnUiThread {
                         if (capturandoAlturaMedicion) {
@@ -144,7 +157,7 @@ class CalibrateActivity : BaseActivity() {
                         }
                     }
                 }
-                if (!peso.isNaN() && !modoAltura) {
+                if (!peso.isNaN() && !modoAltura && !verificandoCeroSeguridad) {
                     ultimoPesoCrudo = peso
                     runOnUiThread {
                         tvPesoLectura.text = "${fmt(peso)} kg"
@@ -271,6 +284,7 @@ class CalibrateActivity : BaseActivity() {
     // ============================================================
 
     private fun selectTab(isAltura: Boolean) {
+        cancelarVerificacionCeroSeguridad()
         if (isAltura) {
             tabAltura.background = roundedBackground(colorTema, 24f)
             tvTabAltura.setTextColor(Color.WHITE)
@@ -375,7 +389,54 @@ class CalibrateActivity : BaseActivity() {
     }
 
     private fun onPonerACeroClicked() {
-        Log.d(TAG, "🔘 [ACCIÓN USUARIO] Botón 'Ajustar a Cero' presionado.")
+        if (verificandoCeroSeguridad) {
+            Log.w(TAG, "⚠️ [SEGURIDAD CERO] Ya se está verificando la báscula.")
+            return
+        }
+        Log.d(TAG, "🔘 [ACCIÓN USUARIO] Botón 'Ajustar a Cero' presionado. Iniciando verificación de presencia/altura...")
+
+        verificandoCeroSeguridad = true
+        btnPonerACero.isEnabled = false
+        mostrarToast("🔍 Comprobando que la báscula esté libre...")
+
+        enviarClose() // Cerrar streaming activo si lo hay
+
+        handler.postDelayed({
+            if (verificandoCeroSeguridad) {
+                pedirLecturaAltura()
+            }
+        }, 150L)
+
+        runnableReintentarLecturaCero = Runnable {
+            if (verificandoCeroSeguridad) {
+                Log.d(TAG, "🔄 [SEGURIDAD CERO] Reintentando petición de lectura de altura...")
+                pedirLecturaAltura()
+            }
+        }
+        handler.postDelayed(runnableReintentarLecturaCero!!, 2500L)
+
+        runnableTimeoutSeguridadCero = Runnable {
+            if (verificandoCeroSeguridad) {
+                Log.d(TAG, "✅ [SEGURIDAD CERO] Sin trama de altura recibida. Báscula despejada, procediendo a ajustar a cero...")
+                procederAjustarACero()
+            }
+        }
+        handler.postDelayed(runnableTimeoutSeguridadCero!!, 5000L)
+    }
+
+    private fun cancelarVerificacionCeroSeguridad() {
+        verificandoCeroSeguridad = false
+        if (::btnPonerACero.isInitialized) {
+            btnPonerACero.isEnabled = true
+        }
+        runnableTimeoutSeguridadCero?.let { handler.removeCallbacks(it) }
+        runnableReintentarLecturaCero?.let { handler.removeCallbacks(it) }
+        runnableTimeoutSeguridadCero = null
+        runnableReintentarLecturaCero = null
+    }
+
+    private fun procederAjustarACero() {
+        cancelarVerificacionCeroSeguridad()
         mostrarToast("📤 Enviando ajuste a cero...")
         enviarClose() // ✅ Cerrar streaming antes de ajustar a cero
         handler.postDelayed({
@@ -455,6 +516,7 @@ class CalibrateActivity : BaseActivity() {
     }
 
     private fun cancelarTodo() {
+        cancelarVerificacionCeroSeguridad()
         ackEsperado = null
         alLlegarAck = null
         handler.removeCallbacksAndMessages(null)
