@@ -213,6 +213,18 @@ object MosiOrdenesPoller {
 
                 MosiTarea.ACTUALIZAR_APP -> atenderActualizacion(context, api, tarea)
 
+                MosiTarea.DEVICE_OWNER_ADQUIRIR -> {
+                    // Operacion con root: bloquea, pero este sondeo ya corre fuera
+                    // del hilo principal. Contesta siempre -- al otro lado hay un
+                    // modal esperando -- con el estado final y el motivo si no pudo.
+                    val r = com.sybi.mosi.admin.PermisosAdmin.adquirirPropiedad(context)
+                    val datos = org.json.JSONObject()
+                        .put("device_owner", com.sybi.mosi.admin.PermisosAdmin.esPropietario(context))
+                        .put("ya_era", r.yaEra)
+                        .put("detalle", r.motivo)
+                    api.reportarTarea(tarea.tipo, tarea.nonce, datos, if (r.ok) null else r.motivo)
+                }
+
                 else -> {
                     Log.w(TAG, "Tarea de tipo desconocido: ${tarea.tipo}")
                     api.reportarTarea(tarea.tipo, tarea.nonce, null, "Esta cabina no sabe hacer eso todavia")
