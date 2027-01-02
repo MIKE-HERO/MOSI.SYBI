@@ -126,7 +126,7 @@ object MosiOrdenesPoller {
             // inicio cuando vuelve a primer plano. No se avisa a nadie porque
             // si la cabina esta en una medicion no hay adorno que cambiar, y
             // cuando regrese al inicio leera el valor nuevo.
-            if (Temporada.guardar(context, sondeo.temporada)) {
+            if (Temporada.guardar(context, sondeo.temporada, sondeo.temporadaVisual)) {
                 Log.i(TAG, "\uD83C\uDF84 Temporada visual: ${Temporada.actual(context).clave}")
             }
         } catch (e: Exception) {

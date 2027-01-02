@@ -63,7 +63,7 @@ class TemporadaView @JvmOverloads constructor(
     private val color = IntArray(maximo)
 
     private var activas = 0
-    private var temporada = Temporada.NINGUNA
+    private var temporada = Temporada.NINGUNA.visual()
 
     /* ===== PIROTECNIA (2026-12-28) ==========================================
      *
@@ -115,6 +115,9 @@ class TemporadaView @JvmOverloads constructor(
 
     private val pincel = Paint(Paint.ANTI_ALIAS_FLAG)
     private val corazon = Path()
+    // Reutilizables para figuras con curvas o recortes; nunca se reservan en onDraw.
+    private val formaTmp = Path()
+    private val formaBite = Path()
     private var animador: ValueAnimator? = null
     private var ultimoNanos = 0L
     private val azar = Random(System.nanoTime())
@@ -131,11 +134,11 @@ class TemporadaView @JvmOverloads constructor(
      * Cambia la temporada. Si es la misma no rehace nada: el latido pasa casi
      * 3,000 veces al dia y casi siempre dice lo mismo.
      */
-    fun aplicar(nueva: Temporada) {
-        if (nueva == temporada) return
+    fun aplicar(nueva: TemporadaVisual) {
+        if (nueva.firma == temporada.firma) return
         temporada = nueva
         activas = when {
-            nueva == Temporada.NINGUNA -> 0
+            nueva.cuantas <= 0 || nueva.colores.isEmpty() -> 0
             nueva.motor == Temporada.Motor.PIROTECNIA -> minOf(nueva.cuantas, maxCohetes)
             else -> minOf(nueva.cuantas, maximo)
         }
@@ -341,6 +344,20 @@ class TemporadaView @JvmOverloads constructor(
                 // ese tamano se veria como una mota de polvo. Comprobado a ojo
                 // sobre el render antes de escribir esto.
                 Temporada.Figura.HOJA -> dibujarHoja(canvas, cx, cy, r * 3.2f, giro[i])
+                Temporada.Figura.HOJA_SECA -> dibujarHojaSeca(canvas, cx, cy, r * 3.2f, giro[i])
+                Temporada.Figura.FLOR -> dibujarFlor(canvas, cx, cy, r, giro[i])
+                Temporada.Figura.SOL -> dibujarSol(canvas, cx, cy, r, fase[i])
+                Temporada.Figura.CAMPANA -> dibujarCampana(canvas, cx, cy, r * 1.3f, giro[i])
+                Temporada.Figura.MUERDAGO -> dibujarMuerdago(canvas, cx, cy, r * 1.4f, giro[i])
+                Temporada.Figura.ESTRELLA -> dibujarEstrella(canvas, cx, cy, r * 1.2f, giro[i])
+                Temporada.Figura.LUNA -> dibujarLuna(canvas, cx, cy, r * 1.1f)
+                Temporada.Figura.GOTA -> dibujarGota(canvas, cx, cy, r * 1.1f)
+                Temporada.Figura.CALAVERA -> dibujarCalavera(canvas, cx, cy, r * 1.5f, giro[i])
+                Temporada.Figura.CALABAZA -> dibujarCalabaza(canvas, cx, cy, r * 1.6f, giro[i])
+                Temporada.Figura.TREBOL -> dibujarTrebol(canvas, cx, cy, r * 1.3f, giro[i])
+                Temporada.Figura.MARIPOSA -> dibujarMariposa(canvas, cx, cy, r * 2.2f, giro[i])
+                Temporada.Figura.REGALO -> dibujarRegalo(canvas, cx, cy, r * 1.4f, giro[i])
+                Temporada.Figura.BASTON -> dibujarBaston(canvas, cx, cy, r * 2.0f, giro[i])
             }
         }
     }
@@ -421,6 +438,282 @@ class TemporadaView @JvmOverloads constructor(
         pincel.strokeWidth = (r * 0.13f).coerceAtLeast(1f)
         canvas.drawLine(cx - r * 0.85f, cy, cx + r * 0.85f, cy, pincel)
         pincel.alpha = alphaPrevio
+        pincel.style = Paint.Style.FILL
+        canvas.restore()
+    }
+
+    /* ===== FIGURAS PORTADAS DEL BANCO (1:1 con el motor de temporadas) =======
+     * Geometria calcada del banco de pruebas para que lo que el admin ve al
+     * disenar sea lo que la cabina pinta. No cambiar una sin cambiar la otra. */
+
+    /** El muerdago: dos hojas en V y un racimo de bayas. Port fiel del banco. */
+    private fun dibujarMuerdago(canvas: Canvas, cx: Float, cy: Float, r: Float, grados: Float) {
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.rotate(grados)
+        pincel.style = Paint.Style.FILL
+        canvas.save(); canvas.rotate(Math.toDegrees(-0.5).toFloat())
+        canvas.drawOval(-r * 0.4f - r * 0.7f, -r * 0.3f, -r * 0.4f + r * 0.7f, r * 0.3f, pincel)
+        canvas.restore()
+        canvas.save(); canvas.rotate(Math.toDegrees(0.5).toFloat())
+        canvas.drawOval(r * 0.4f - r * 0.7f, -r * 0.3f, r * 0.4f + r * 0.7f, r * 0.3f, pincel)
+        canvas.restore()
+        val a0 = pincel.alpha
+        pincel.alpha = (a0 + 38).coerceAtMost(255)
+        for (dx in floatArrayOf(-r * 0.18f, r * 0.18f, 0f)) canvas.drawCircle(dx, r * 0.35f, r * 0.16f, pincel)
+        pincel.alpha = a0
+        canvas.restore()
+    }
+
+    /** Hoja seca: silueta con punta y leve curva (la hoja del banco, seca=true). */
+    private fun dibujarHojaSeca(canvas: Canvas, cx: Float, cy: Float, r: Float, grados: Float) {
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.rotate(grados)
+        pincel.style = Paint.Style.FILL
+        formaTmp.reset()
+        formaTmp.moveTo(-r, 0f)
+        formaTmp.quadTo(-r * 0.2f, -r * 0.6f, r, 0f)
+        formaTmp.quadTo(-r * 0.2f, r * 0.5f, -r, 0f)
+        formaTmp.close()
+        canvas.drawPath(formaTmp, pincel)
+        val a0 = pincel.alpha
+        pincel.alpha = (a0 * 0.45f).toInt().coerceIn(20, 255)
+        pincel.style = Paint.Style.STROKE
+        pincel.strokeWidth = (r * 0.13f).coerceAtLeast(1f)
+        canvas.drawLine(-r * 0.85f, 0f, r * 0.85f, 0f, pincel)
+        pincel.alpha = a0
+        pincel.style = Paint.Style.FILL
+        canvas.restore()
+    }
+
+    /** Flor de cinco petalos con corazon. */
+    private fun dibujarFlor(canvas: Canvas, cx: Float, cy: Float, r: Float, grados: Float) {
+        pincel.style = Paint.Style.FILL
+        val g = Math.toRadians(grados.toDouble())
+        for (k in 0 until 5) {
+            val a = g + k * (Math.PI * 2.0 / 5.0)
+            val px = cx + cos(a).toFloat() * r * 0.7f
+            val py = cy + sin(a).toFloat() * r * 0.7f
+            canvas.save()
+            canvas.translate(px, py)
+            canvas.rotate(Math.toDegrees(a).toFloat())
+            canvas.drawOval(-r * 0.6f, -r * 0.34f, r * 0.6f, r * 0.34f, pincel)
+            canvas.restore()
+        }
+        val a0 = pincel.alpha
+        pincel.alpha = (a0 + 50).coerceAtMost(255)
+        canvas.drawCircle(cx, cy, r * 0.34f, pincel)
+        pincel.alpha = a0
+    }
+
+    /** Sol: ocho rayos que giran con la fase y un disco central. */
+    private fun dibujarSol(canvas: Canvas, cx: Float, cy: Float, r: Float, fase: Float) {
+        pincel.style = Paint.Style.STROKE
+        pincel.strokeWidth = (r * 0.16f).coerceAtLeast(1f)
+        pincel.strokeCap = Paint.Cap.ROUND
+        for (k in 0 until 8) {
+            val a = fase.toDouble() * 0.6 + k * (Math.PI / 4.0)
+            canvas.drawLine(
+                cx + cos(a).toFloat() * r * 0.9f, cy + sin(a).toFloat() * r * 0.9f,
+                cx + cos(a).toFloat() * r * 1.4f, cy + sin(a).toFloat() * r * 1.4f, pincel
+            )
+        }
+        pincel.style = Paint.Style.FILL
+        canvas.drawCircle(cx, cy, r * 0.7f, pincel)
+    }
+
+    /** Campana con badajo y argolla. */
+    private fun dibujarCampana(canvas: Canvas, cx: Float, cy: Float, r: Float, grados: Float) {
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.rotate(grados)
+        pincel.style = Paint.Style.FILL
+        formaTmp.reset()
+        formaTmp.moveTo(-r * 0.75f, r * 0.6f)
+        formaTmp.quadTo(-r * 0.75f, -r * 0.7f, 0f, -r * 0.8f)
+        formaTmp.quadTo(r * 0.75f, -r * 0.7f, r * 0.75f, r * 0.6f)
+        formaTmp.close()
+        canvas.drawPath(formaTmp, pincel)
+        canvas.drawRect(-r * 0.9f, r * 0.6f, r * 0.9f, r * 0.78f, pincel)
+        canvas.drawCircle(0f, r * 0.95f, r * 0.2f, pincel)
+        canvas.drawCircle(0f, -r * 0.85f, r * 0.14f, pincel)
+        canvas.restore()
+    }
+
+    /** Estrella de cinco puntas. */
+    private fun dibujarEstrella(canvas: Canvas, cx: Float, cy: Float, r: Float, grados: Float) {
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.rotate(grados)
+        pincel.style = Paint.Style.FILL
+        formaTmp.reset()
+        for (k in 0 until 10) {
+            val rad = if (k % 2 == 0) r else r * 0.45f
+            val a = k * (Math.PI / 5.0) - Math.PI / 2.0
+            val px = (cos(a) * rad).toFloat()
+            val py = (sin(a) * rad).toFloat()
+            if (k == 0) formaTmp.moveTo(px, py) else formaTmp.lineTo(px, py)
+        }
+        formaTmp.close()
+        canvas.drawPath(formaTmp, pincel)
+        canvas.restore()
+    }
+
+    /** Luna en cuarto: un disco al que se le recorta otro desplazado. */
+    private fun dibujarLuna(canvas: Canvas, cx: Float, cy: Float, r: Float) {
+        pincel.style = Paint.Style.FILL
+        formaTmp.reset()
+        formaTmp.addCircle(0f, 0f, r, Path.Direction.CW)
+        formaBite.reset()
+        formaBite.addCircle(r * 0.45f, -r * 0.2f, r * 0.85f, Path.Direction.CW)
+        formaTmp.op(formaBite, Path.Op.DIFFERENCE)
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.drawPath(formaTmp, pincel)
+        canvas.restore()
+    }
+
+    /** Gota de agua. */
+    private fun dibujarGota(canvas: Canvas, cx: Float, cy: Float, r: Float) {
+        pincel.style = Paint.Style.FILL
+        formaTmp.reset()
+        formaTmp.moveTo(cx, cy - r * 1.2f)
+        formaTmp.quadTo(cx + r, cy, cx, cy + r)
+        formaTmp.quadTo(cx - r, cy, cx, cy - r * 1.2f)
+        formaTmp.close()
+        canvas.drawPath(formaTmp, pincel)
+    }
+
+    /* ===== FIGURAS NUEVAS (31-dic-2026) ======================================
+     * Disenadas aqui; su gemela JS se agrega al banco para conservar el 1:1. */
+
+    /** Calavera estilo catrina: craneo con ojos y nariz recortados y dientes. */
+    private fun dibujarCalavera(canvas: Canvas, cx: Float, cy: Float, r: Float, grados: Float) {
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.rotate(grados * 0.15f)
+        pincel.style = Paint.Style.FILL
+        formaTmp.reset()
+        formaTmp.addCircle(0f, -r * 0.1f, r, Path.Direction.CW)
+        formaTmp.addRoundRect(-r * 0.6f, r * 0.5f, r * 0.6f, r * 1.05f, r * 0.3f, r * 0.3f, Path.Direction.CW)
+        formaBite.reset()
+        formaBite.addCircle(-r * 0.42f, -r * 0.15f, r * 0.3f, Path.Direction.CW)
+        formaBite.addCircle(r * 0.42f, -r * 0.15f, r * 0.3f, Path.Direction.CW)
+        formaBite.moveTo(0f, r * 0.1f)
+        formaBite.lineTo(-r * 0.16f, r * 0.42f)
+        formaBite.lineTo(r * 0.16f, r * 0.42f)
+        formaBite.close()
+        formaTmp.op(formaBite, Path.Op.DIFFERENCE)
+        canvas.drawPath(formaTmp, pincel)
+        val a0 = pincel.alpha
+        pincel.alpha = (a0 * 0.4f).toInt().coerceIn(20, 255)
+        pincel.style = Paint.Style.STROKE
+        pincel.strokeWidth = (r * 0.08f).coerceAtLeast(1f)
+        var tx = -r * 0.3f
+        while (tx <= r * 0.31f) {
+            canvas.drawLine(tx, r * 0.55f, tx, r * 1.0f, pincel)
+            tx += r * 0.3f
+        }
+        pincel.alpha = a0
+        pincel.style = Paint.Style.FILL
+        canvas.restore()
+    }
+
+    /** Calabaza: cuerpo ancho, rabito y gajos. */
+    private fun dibujarCalabaza(canvas: Canvas, cx: Float, cy: Float, r: Float, grados: Float) {
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.rotate(grados * 0.1f)
+        pincel.style = Paint.Style.FILL
+        canvas.drawOval(-r, -r * 0.82f, r, r * 0.82f, pincel)
+        canvas.drawRect(-r * 0.1f, -r * 1.05f, r * 0.1f, -r * 0.72f, pincel)
+        val a0 = pincel.alpha
+        pincel.alpha = (a0 * 0.4f).toInt().coerceIn(20, 255)
+        pincel.style = Paint.Style.STROKE
+        pincel.strokeWidth = (r * 0.1f).coerceAtLeast(1f)
+        canvas.drawLine(0f, -r * 0.72f, 0f, r * 0.72f, pincel)
+        for (s in intArrayOf(-1, 1)) {
+            formaTmp.reset()
+            formaTmp.moveTo(s * r * 0.52f, -r * 0.5f)
+            formaTmp.quadTo(s * r * 0.78f, 0f, s * r * 0.52f, r * 0.5f)
+            canvas.drawPath(formaTmp, pincel)
+        }
+        pincel.alpha = a0
+        pincel.style = Paint.Style.FILL
+        canvas.restore()
+    }
+
+    /** Trebol: tres lobulos y un tallo. */
+    private fun dibujarTrebol(canvas: Canvas, cx: Float, cy: Float, r: Float, grados: Float) {
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.rotate(grados)
+        pincel.style = Paint.Style.FILL
+        val lob = r * 0.5f
+        canvas.drawCircle(0f, -r * 0.45f, lob, pincel)
+        canvas.drawCircle(-r * 0.5f, r * 0.1f, lob, pincel)
+        canvas.drawCircle(r * 0.5f, r * 0.1f, lob, pincel)
+        pincel.style = Paint.Style.STROKE
+        pincel.strokeWidth = (r * 0.14f).coerceAtLeast(1f)
+        canvas.drawLine(0f, r * 0.2f, 0f, r * 0.95f, pincel)
+        pincel.style = Paint.Style.FILL
+        canvas.restore()
+    }
+
+    /** Mariposa: cuatro alas y un cuerpo. */
+    private fun dibujarMariposa(canvas: Canvas, cx: Float, cy: Float, r: Float, grados: Float) {
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.rotate(grados)
+        pincel.style = Paint.Style.FILL
+        for (s in intArrayOf(-1, 1)) {
+            val x0 = if (s < 0) -r * 0.95f else r * 0.05f
+            val x1 = if (s < 0) -r * 0.05f else r * 0.95f
+            canvas.drawOval(x0, -r * 0.7f, x1, r * 0.05f, pincel)
+            val lx0 = if (s < 0) -r * 0.8f else r * 0.08f
+            val lx1 = if (s < 0) -r * 0.08f else r * 0.8f
+            canvas.drawOval(lx0, r * 0.02f, lx1, r * 0.65f, pincel)
+        }
+        pincel.style = Paint.Style.STROKE
+        pincel.strokeWidth = (r * 0.14f).coerceAtLeast(1f)
+        pincel.strokeCap = Paint.Cap.ROUND
+        canvas.drawLine(0f, -r * 0.6f, 0f, r * 0.6f, pincel)
+        pincel.style = Paint.Style.FILL
+        canvas.restore()
+    }
+
+    /** Regalo: caja, cintas y mono. */
+    private fun dibujarRegalo(canvas: Canvas, cx: Float, cy: Float, r: Float, grados: Float) {
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.rotate(grados * 0.1f)
+        pincel.style = Paint.Style.FILL
+        canvas.drawRect(-r * 0.8f, -r * 0.55f, r * 0.8f, r * 0.8f, pincel)
+        val a0 = pincel.alpha
+        pincel.alpha = (a0 * 0.5f).toInt().coerceIn(20, 255)
+        canvas.drawRect(-r * 0.12f, -r * 0.55f, r * 0.12f, r * 0.8f, pincel)
+        canvas.drawRect(-r * 0.8f, -r * 0.08f, r * 0.8f, r * 0.14f, pincel)
+        pincel.alpha = a0
+        canvas.drawCircle(-r * 0.22f, -r * 0.72f, r * 0.22f, pincel)
+        canvas.drawCircle(r * 0.22f, -r * 0.72f, r * 0.22f, pincel)
+        canvas.restore()
+    }
+
+    /** Baston de caramelo: un trazo grueso en forma de cayado. */
+    private fun dibujarBaston(canvas: Canvas, cx: Float, cy: Float, r: Float, grados: Float) {
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.rotate(grados * 0.1f)
+        pincel.style = Paint.Style.STROKE
+        pincel.strokeWidth = (r * 0.3f).coerceAtLeast(1.5f)
+        pincel.strokeCap = Paint.Cap.ROUND
+        formaTmp.reset()
+        formaTmp.moveTo(r * 0.35f, r)
+        formaTmp.lineTo(r * 0.35f, -r * 0.35f)
+        formaTmp.quadTo(r * 0.35f, -r, -r * 0.35f, -r)
+        formaTmp.quadTo(-r * 0.7f, -r, -r * 0.7f, -r * 0.55f)
+        canvas.drawPath(formaTmp, pincel)
         pincel.style = Paint.Style.FILL
         canvas.restore()
     }

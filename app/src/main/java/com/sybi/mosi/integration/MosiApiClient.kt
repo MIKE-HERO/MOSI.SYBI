@@ -115,7 +115,9 @@ data class MosiSondeo(
      * servidor, falta la columna, la base tropezo). Ante eso la cabina se queda
      * con lo que tiene guardado. Para apagarlo, el panel manda "ninguna".
      */
-    val temporada: String? = null
+    val temporada: String? = null,
+    /** Definicion visual COMPLETA de una temporada nueva (data-driven), si el panel la manda. */
+    val temporadaVisual: String? = null
 )
 
 /** Una tarea que el panel dejo para esta cabina. Hoy solo hay una clase. */
@@ -619,7 +621,14 @@ class MosiApiClient(private val context: Context) {
             ?.takeIf { it.has("temporada") && !it.isNull("temporada") }
             ?.optString("temporada").orEmpty().trim().takeIf { it.isNotBlank() }
 
-        return MosiSondeo(orden, logoInicio, videoloopClave, tarea, temporada)
+        // Definicion visual COMPLETA (data-driven): temporadas que el APK no trae
+        // compiladas. Se pasa el JSON crudo; Temporada.parseVisual lo interpreta.
+        val temporadaVisual = datos
+            ?.optJSONObject("temporada_def")
+            ?.toString()
+            ?.takeIf { it.isNotBlank() && it != "{}" }
+
+        return MosiSondeo(orden, logoInicio, videoloopClave, tarea, temporada, temporadaVisual)
     }
 
     /**
