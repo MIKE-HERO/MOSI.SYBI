@@ -166,6 +166,87 @@
                     android:layout_marginTop="4dp"/>
             </LinearLayout>
 
+            <!-- SONIDO DE LA PANTALLA (VideoLoop) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="@drawable/bg_content_card"
+                android:elevation="4dp"
+                android:padding="16dp"
+                android:layout_marginBottom="12dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Sonido de la pantalla"
+                    android:textSize="16sp"
+                    android:textColor="#333333"
+                    android:textStyle="bold"
+                    android:layout_marginBottom="4dp"/>
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Sube, baja o silencia el volumen de la pantalla publicitaria."
+                    android:textSize="12sp"
+                    android:textColor="#757575"
+                    android:layout_marginBottom="12dp"/>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:layout_marginBottom="10dp">
+
+                    <Button
+                        android:id="@+id/btnVolDownVideo"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="🔉  Bajar"
+                        android:textColor="#FFFFFF"
+                        android:textSize="14sp"
+                        android:padding="14dp"
+                        android:layout_marginEnd="8dp"
+                        android:backgroundTint="#0F3E82"/>
+
+                    <TextView
+                        android:id="@+id/txtVolVideo"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="70%"
+                        android:minWidth="56dp"
+                        android:gravity="center"
+                        android:textSize="16sp"
+                        android:textStyle="bold"
+                        android:textColor="#333333"/>
+
+                    <Button
+                        android:id="@+id/btnVolUpVideo"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="🔊  Subir"
+                        android:textColor="#FFFFFF"
+                        android:textSize="14sp"
+                        android:padding="14dp"
+                        android:layout_marginStart="8dp"
+                        android:backgroundTint="#0F3E82"/>
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/btnMuteVideo"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="🔇  Silenciar"
+                    android:textColor="#FFFFFF"
+                    android:textSize="14sp"
+                    android:padding="14dp"
+                    android:backgroundTint="#0F3E82"/>
+            </LinearLayout>
+
             <!-- VIDEOS -->
             <LinearLayout
                 android:layout_width="match_parent"
