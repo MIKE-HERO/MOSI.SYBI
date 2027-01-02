@@ -117,5 +117,10 @@ class MosiApp : Application() {
         // depende de ninguna pantalla. Con KEEP, repetir la llamada en cada arranque no
         // reinicia el que ya este corriendo.
         com.sybi.mosi.integration.MosiTelemetryWorker.programarPeriodico(this)
+
+        // Asegurar que Launcher3 sea la aplicacion HOME del sistema en cada arranque
+        CoroutineScope(Dispatchers.IO).launch {
+            ConfiguracionHome.asegurarLauncher3ComoHome(this@MosiApp)
+        }
     }
 }

@@ -79,8 +79,11 @@ class CalibrateActivity : BaseActivity() {
     private var ultimoAlturaCruda: Double = Double.NaN
 
     private var verificandoCeroSeguridad = false
-    private var runnableTimeoutSeguridadCero: Runnable? = null
-    private var runnableReintentarLecturaCero: Runnable? = null
+    private var dialogCuentaRegresiva: android.app.AlertDialog? = null
+    private var countDownTimerCero: android.os.CountDownTimer? = null
+    private var ultimoToastPresenciaMs: Long = 0L
+    private var ultimoPesoVerificacion: Double = Double.NaN
+    private var contadorPesoIgual: Int = 0
 
     // ============================================================
     // RECEIVERS
@@ -130,6 +133,47 @@ class CalibrateActivity : BaseActivity() {
     private val dataReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val type = intent.getStringExtra("type")
+            val peso = if (!intent.getDoubleExtra("weight", Double.NaN).isNaN()) {
+                intent.getDoubleExtra("weight", Double.NaN)
+            } else if (!intent.getDoubleExtra("weight_raw", Double.NaN).isNaN()) {
+                intent.getDoubleExtra("weight_raw", Double.NaN)
+            } else {
+                Double.NaN
+            }
+
+            if (verificandoCeroSeguridad) {
+                val esTramaPeso = !peso.isNaN() || type == "PESO_CRUDO" || type == "ALTURA_PESO" || type == "ALTURA_PESO_STEP"
+                if (esTramaPeso) {
+                    val valorPeso = if (!peso.isNaN()) peso else 0.0
+
+                    if (!ultimoPesoVerificacion.isNaN() && Math.abs(valorPeso - ultimoPesoVerificacion) < 0.0001) {
+                        contadorPesoIgual++
+                        Log.d(TAG, "⚖️ [SEGURIDAD CERO] Peso igual consecutivo ($contadorPesoIgual/10): $valorPeso")
+                        if (contadorPesoIgual >= 10) {
+                            Log.d(TAG, "✅ [SEGURIDAD CERO] 10 lecturas de peso exactamente iguales detectadas. Báscula vacía confirmada.")
+                            countDownTimerCero?.cancel()
+                            countDownTimerCero = null
+                            dismissDialogCuentaRegresiva()
+                            procederAjustarACero()
+                            return
+                        }
+                    } else {
+                        ultimoPesoVerificacion = valorPeso
+                        contadorPesoIgual = 1
+                        Log.d(TAG, "⚖️ [SEGURIDAD CERO] Cambio de peso detectado ($valorPeso kg). Reiniciando contador de 10 iguales y timer de 10s...")
+
+                        val now = System.currentTimeMillis()
+                        if (now - ultimoToastPresenciaMs > 2000L) {
+                            ultimoToastPresenciaMs = now
+                            mostrarToast("⚠️ Se detectó presencia/movimiento, por favor deje de pisar la báscula")
+                        }
+
+                        iniciarTemporizadorCero(10000L)
+                    }
+                }
+                return
+            }
+
             if (type == "PESO_CRUDO") {
                 val crudo = intent.getDoubleExtra("weight_raw", Double.NaN)
                 if (!crudo.isNaN()) {
@@ -437,35 +481,65 @@ class CalibrateActivity : BaseActivity() {
             Log.w(TAG, "⚠️ [SEGURIDAD CERO] Ya se está verificando la báscula.")
             return
         }
-        Log.d(TAG, "🔘 [ACCIÓN USUARIO] Botón 'Ajustar a Cero' presionado. Iniciando verificación de presencia/altura...")
+        Log.d(TAG, "🔘 [ACCIÓN USUARIO] Botón 'Ajustar a Cero' presionado. Iniciando cuenta regresiva de 10s con lectura en vivo...")
 
         verificandoCeroSeguridad = true
+        ultimoPesoVerificacion = Double.NaN
+        contadorPesoIgual = 0
         btnPonerACero.isEnabled = false
-        mostrarToast("🔍 Comprobando que la báscula esté libre...")
 
-        enviarClose() // Cerrar streaming activo si lo hay
+        // Mantener/abrir lectura en vivo para recibir tramas constantes de peso
+        enviarOpenPeso()
 
-        handler.postDelayed({
-            if (verificandoCeroSeguridad) {
-                pedirLecturaAltura()
-            }
-        }, 150L)
+        mostrarDialogoCuentaRegresivaCero(10)
+        iniciarTemporizadorCero(10000L)
+    }
 
-        runnableReintentarLecturaCero = Runnable {
-            if (verificandoCeroSeguridad) {
-                Log.d(TAG, "🔄 [SEGURIDAD CERO] Reintentando petición de lectura de altura...")
-                pedirLecturaAltura()
+    private fun mostrarDialogoCuentaRegresivaCero(segundos: Int) {
+        runOnUiThread {
+            if (dialogCuentaRegresiva == null || !dialogCuentaRegresiva!!.isShowing) {
+                dialogCuentaRegresiva = android.app.AlertDialog.Builder(this)
+                    .setTitle("Ajuste a cero de báscula")
+                    .setMessage("Por favor, retire los pies y bájese de la báscula.\n\nTiempo restante sin presencia: ${segundos}s")
+                    .setCancelable(false)
+                    .setNegativeButton("Cancelar") { _, _ ->
+                        cancelarVerificacionCeroSeguridad()
+                        if (!modoAltura) enviarOpenPeso()
+                    }
+                    .create()
+                dialogCuentaRegresiva?.show()
+            } else {
+                dialogCuentaRegresiva?.setMessage("Por favor, retire los pies y bájese de la báscula.\n\nTiempo restante sin presencia: ${segundos}s")
             }
         }
-        handler.postDelayed(runnableReintentarLecturaCero!!, 2500L)
+    }
 
-        runnableTimeoutSeguridadCero = Runnable {
-            if (verificandoCeroSeguridad) {
-                Log.d(TAG, "✅ [SEGURIDAD CERO] Sin trama de altura recibida. Báscula despejada, procediendo a ajustar a cero...")
-                procederAjustarACero()
+    private fun iniciarTemporizadorCero(duracionMs: Long) {
+        countDownTimerCero?.cancel()
+        countDownTimerCero = object : android.os.CountDownTimer(duracionMs, 1000L) {
+            override fun onTick(millisUntilFinished: Long) {
+                val segundos = (millisUntilFinished / 1000L).toInt() + 1
+                mostrarDialogoCuentaRegresivaCero(segundos)
             }
+
+            override fun onFinish() {
+                if (verificandoCeroSeguridad) {
+                    Log.w(TAG, "⚠️ [SEGURIDAD CERO] Timeout de 10s alcanzado con fluctuación continua. Presencia confirmada, ajuste a cero cancelado.")
+                    mostrarToast("⚠️ No se pudo ajustar a cero: la báscula presenta movimiento")
+                    cancelarVerificacionCeroSeguridad()
+                    if (!modoAltura) {
+                        enviarOpenPeso()
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun dismissDialogCuentaRegresiva() {
+        runOnUiThread {
+            runCatching { dialogCuentaRegresiva?.dismiss() }
+            dialogCuentaRegresiva = null
         }
-        handler.postDelayed(runnableTimeoutSeguridadCero!!, 5000L)
     }
 
     private fun cancelarVerificacionCeroSeguridad() {
@@ -473,10 +547,10 @@ class CalibrateActivity : BaseActivity() {
         if (::btnPonerACero.isInitialized) {
             btnPonerACero.isEnabled = true
         }
-        runnableTimeoutSeguridadCero?.let { handler.removeCallbacks(it) }
-        runnableReintentarLecturaCero?.let { handler.removeCallbacks(it) }
-        runnableTimeoutSeguridadCero = null
-        runnableReintentarLecturaCero = null
+        countDownTimerCero?.cancel()
+        countDownTimerCero = null
+        dismissDialogCuentaRegresiva()
+        Log.d(TAG, "🧹 Verificación de cero cancelada")
     }
 
     private fun procederAjustarACero() {

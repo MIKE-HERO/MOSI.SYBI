@@ -64,6 +64,7 @@ object PermisosAdmin {
                 }.getOrDefault(false)
                 if (!ok) Log.w(TAG, "No se pudo conceder $permiso")
             }
+            com.sybi.mosi.ConfiguracionHome.asegurarLauncher3ComoHome(context)
         }
         return estado(context)
     }
