@@ -21,8 +21,8 @@ import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import kotlinx.coroutines.launch
 
 /**
- * Control remoto de VideoLoop: SOLO envío de videos (agregar o reemplazar todos).
- * El volumen y el mute se controlan desde Ajustes Básicos.
+ * Control remoto de VideoLoop: envío de videos (agregar o reemplazar todos) y
+ * control de sonido (volumen y silencio) de la pantalla publicitaria.
  * Usa la IP y la clave guardadas en "Telemedicina" (sección Pantalla de video).
  */
 class VideoLoopControlActivity : BaseActivity() {
@@ -36,6 +36,12 @@ class VideoLoopControlActivity : BaseActivity() {
     private lateinit var etVideoIp: EditText
     private lateinit var etVideoKey: EditText
     private lateinit var btnFindVideo: Button
+    private lateinit var btnVolDownVideo: Button
+    private lateinit var btnVolUpVideo: Button
+    private lateinit var btnMuteVideo: Button
+    private lateinit var txtVolVideo: TextView
+    private var lastVideoVolume = 70
+    private var secondaryMuted = false
 
     private var uploading = false
     private var colorReceiver: BroadcastReceiver? = null
@@ -58,6 +64,10 @@ class VideoLoopControlActivity : BaseActivity() {
         etVideoIp = findViewById(R.id.etVideoIp)
         etVideoKey = findViewById(R.id.etVideoKey)
         btnFindVideo = findViewById(R.id.btnFindVideo)
+        btnVolDownVideo = findViewById(R.id.btnVolDownVideo)
+        btnVolUpVideo = findViewById(R.id.btnVolUpVideo)
+        btnMuteVideo = findViewById(R.id.btnMuteVideo)
+        txtVolVideo = findViewById(R.id.txtVolVideo)
 
         // Cargar valores guardados
         etVideoIp.setText(VideoLoopRemote.getSavedHostPort(this))
@@ -81,6 +91,16 @@ class VideoLoopControlActivity : BaseActivity() {
 
         btnSendVideo.setOnClickListener { pickVideo.launch("video/*") }
         btnRefresh.setOnClickListener { refresh() }
+
+        // Volumen y silencio de la pantalla publicitaria (misma preferencia que Ajustes Básicos).
+        lastVideoVolume = getSharedPreferences("DevicePrefs", Context.MODE_PRIVATE)
+            .getInt("videoloop_last_volume", 70).coerceIn(0, 100)
+        secondaryMuted = lastVideoVolume == 0
+        txtVolVideo.text = "$lastVideoVolume%"
+        actualizarBotonMute()
+        btnVolDownVideo.setOnClickListener { aplicarVolumenVideo(lastVideoVolume - 10) }
+        btnVolUpVideo.setOnClickListener { aplicarVolumenVideo(lastVideoVolume + 10) }
+        btnMuteVideo.setOnClickListener { toggleMuteVideo() }
     }
 
     override fun onResume() {
@@ -117,6 +137,52 @@ class VideoLoopControlActivity : BaseActivity() {
         btnFindVideo.backgroundTintList = colorStateList
         btnSendVideo.backgroundTintList = colorStateList
         btnRefresh.backgroundTintList = colorStateList
+        btnVolDownVideo.backgroundTintList = colorStateList
+        btnVolUpVideo.backgroundTintList = colorStateList
+        btnMuteVideo.backgroundTintList = colorStateList
+    }
+
+    /** Aplica un volumen a la pantalla: lo guarda, lo refleja y lo manda a VideoLoop. */
+    private fun aplicarVolumenVideo(nuevo: Int) {
+        val vol = nuevo.coerceIn(0, 100)
+        lastVideoVolume = vol
+        txtVolVideo.text = "$vol%"
+        getSharedPreferences("DevicePrefs", Context.MODE_PRIVATE)
+            .edit().putInt("videoloop_last_volume", vol).apply()
+        secondaryMuted = vol == 0
+        actualizarBotonMute()
+        val hostPort = VideoLoopRemote.getSavedHostPort(this)
+        if (hostPort.isBlank()) {
+            Toast.makeText(this, "Configura primero la IP de la pantalla", Toast.LENGTH_SHORT).show()
+            return
+        }
+        lifecycleScope.launch {
+            val result = VideoLoopRemote.setVolume(this@VideoLoopControlActivity, vol)
+            if (!result.ok) Toast.makeText(this@VideoLoopControlActivity, "No se pudo cambiar el volumen: ${result.error}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** Alterna el silencio de la pantalla publicitaria. */
+    private fun toggleMuteVideo() {
+        val hostPort = VideoLoopRemote.getSavedHostPort(this)
+        if (hostPort.isBlank()) {
+            Toast.makeText(this, "Configura primero la IP de la pantalla", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val objetivo = !secondaryMuted
+        lifecycleScope.launch {
+            val ok = VideoLoopRemote.sendMuted(this@VideoLoopControlActivity, objetivo)
+            if (ok.ok) {
+                secondaryMuted = objetivo
+                actualizarBotonMute()
+            } else {
+                Toast.makeText(this@VideoLoopControlActivity, "No se pudo cambiar el silencio de la pantalla", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun actualizarBotonMute() {
+        btnMuteVideo.text = if (secondaryMuted) "🔊  Activar sonido" else "🔇  Silenciar"
     }
 
     private fun refresh() {
