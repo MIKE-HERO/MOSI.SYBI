@@ -148,9 +148,9 @@ class CalibrateActivity : BaseActivity() {
 
                     if (!ultimoPesoVerificacion.isNaN() && Math.abs(valorPeso - ultimoPesoVerificacion) < 0.0001) {
                         contadorPesoIgual++
-                        Log.d(TAG, "⚖️ [SEGURIDAD CERO] Peso igual consecutivo ($contadorPesoIgual/10): $valorPeso")
-                        if (contadorPesoIgual >= 10) {
-                            Log.d(TAG, "✅ [SEGURIDAD CERO] 10 lecturas de peso exactamente iguales detectadas. Báscula vacía confirmada.")
+                        Log.d(TAG, "⚖️ [SEGURIDAD CERO] Peso igual consecutivo ($contadorPesoIgual/5): $valorPeso")
+                        if (contadorPesoIgual >= 5) {
+                            Log.d(TAG, "✅ [SEGURIDAD CERO] 5 lecturas de peso exactamente iguales detectadas. Báscula vacía confirmada.")
                             countDownTimerCero?.cancel()
                             countDownTimerCero = null
                             dismissDialogCuentaRegresiva()
@@ -160,7 +160,7 @@ class CalibrateActivity : BaseActivity() {
                     } else {
                         ultimoPesoVerificacion = valorPeso
                         contadorPesoIgual = 1
-                        Log.d(TAG, "⚖️ [SEGURIDAD CERO] Cambio de peso detectado ($valorPeso kg). Reiniciando contador de 10 iguales y timer de 10s...")
+                        Log.d(TAG, "⚖️ [SEGURIDAD CERO] Cambio de peso detectado ($valorPeso kg). Reiniciando contador de 5 iguales y timer de 10s...")
 
                         val now = System.currentTimeMillis()
                         if (now - ultimoToastPresenciaMs > 2000L) {
