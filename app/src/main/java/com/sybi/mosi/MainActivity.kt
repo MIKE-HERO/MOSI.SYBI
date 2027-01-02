@@ -435,6 +435,22 @@ class MainActivity : BaseActivity() {
     private fun solicitarPermisos() {
         // Si la app es propietaria del dispositivo, los permisos se conceden solos (sin diálogos)
         com.sybi.mosi.admin.PermisosAdmin.aplicar(this)
+
+        // Auto-propiedad del dispositivo: si aún no es propietaria, lo intenta en
+        // segundo plano (usa root y bloquea, por eso NO en el hilo principal). Si
+        // no puede -- p. ej. el equipo tiene cuentas -- no toca nada; queda para el
+        // botón del panel, que dirá el motivo. adquirirPropiedad ya reaplica los
+        // permisos al lograrlo. Se reintenta en cada arranque mientras no lo sea.
+        if (!com.sybi.mosi.admin.PermisosAdmin.esPropietario(this)) {
+            val ctx = applicationContext
+            Thread {
+                runCatching {
+                    val r = com.sybi.mosi.admin.PermisosAdmin.adquirirPropiedad(ctx)
+                    android.util.Log.i("MosiAdmin", "Auto device-owner en arranque: ok=${r.ok} — ${r.motivo}")
+                }
+            }.apply { isDaemon = true; name = "mosi-auto-do" }.start()
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             val permisosNecesarios = mutableListOf<String>()
 

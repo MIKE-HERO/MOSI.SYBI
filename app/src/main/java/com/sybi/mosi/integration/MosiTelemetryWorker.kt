@@ -127,14 +127,20 @@ class MosiTelemetryWorker(appContext: Context, params: WorkerParameters) :
             val database = AppDatabase.getInstance(applicationContext)
             val pendingPacientes = database.pacienteDao().contarPendientesSincronizacion()
             val pendingResultados = database.resultadoDao().contarPendientesSincronizacion()
-            val pending = pendingPacientes + pendingResultados
+            // "Por sincronizar" = SOLO resultados (mediciones). Los pacientes NO se
+            // cuentan: nada en la app marca un paciente como sincronizado (no hay
+            // ruta de subida propia; viajan con la medicion), asi que su contador
+            // nunca bajaba y el panel se quedaba clavado en un numero que no se
+            // quitaba aunque todo hubiera llegado al servidor. pendingPacientes se
+            // conserva solo para el log de diagnostico.
+            val pending = pendingResultados
             // Uno nuevo por ejecución. El servidor descarta por request_id repetido, así que
             // un valor fijo -- el del trabajo periódico, que no puede cambiar su inputData --
             // convertiría todos los latidos menos el primero en duplicados silenciosos.
             val requestId = inputData.getString(KEY_REQUEST_ID)?.takeIf { it.isNotBlank() }
                 ?: UUID.randomUUID().toString()
 
-            Log.d(TAG, "📊 [LATIDO] Datos recolectados - Pendientes sync: $pending (Pacientes: $pendingPacientes, Resultados: $pendingResultados). RequestID: $requestId")
+            Log.d(TAG, "📊 [LATIDO] Datos recolectados - Pendientes sync (solo resultados): $pending (Resultados: $pendingResultados; Pacientes sin marcar, no se cuentan: $pendingPacientes). RequestID: $requestId")
 
             val sensors = sensorStatus()
             val velocidad = medirVelocidadSiToca()

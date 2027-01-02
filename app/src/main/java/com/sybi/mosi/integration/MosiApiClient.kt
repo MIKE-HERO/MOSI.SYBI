@@ -93,6 +93,13 @@ data class MosiTarea(
          * de actualizaciones de siempre.
          */
         const val ACTUALIZAR_APP = "actualizar_app"
+
+        /**
+         * El panel pide que la cabina se fije como propietaria del dispositivo
+         * (device owner) usando root. Es la misma operacion que el arranque
+         * intenta solo; esto es el disparo manual para reintentar o forzarla.
+         */
+        const val DEVICE_OWNER_ADQUIRIR = "device_owner_adquirir"
     }
 }
 
